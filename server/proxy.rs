@@ -119,6 +119,49 @@ fn sanitize_request_host(raw: &str) -> Option<String> {
     Some(host.to_string())
 }
 
+pub(crate) fn extract_url_origin(raw: &str) -> Option<String> {
+    let parsed = url::Url::parse(raw.trim()).ok()?;
+    if parsed.scheme() != "http" && parsed.scheme() != "https" {
+        return None;
+    }
+    let host = parsed.host_str()?;
+    let host_port = match parsed.port() {
+        Some(port) => format!("{host}:{port}"),
+        None => host.to_string(),
+    };
+    Some(format!("{}://{host_port}", parsed.scheme()))
+}
+
+pub(crate) fn is_loopback_origin(origin: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(origin) else {
+        return false;
+    };
+    let Some(host) = parsed.host_str() else {
+        return false;
+    };
+    let lower = host.trim_matches(['[', ']']).to_ascii_lowercase();
+    lower == "localhost"
+        || lower == "::1"
+        || lower == "0.0.0.0"
+        || lower.starts_with("127.")
+}
+
+pub(crate) fn resolve_service_callback_origin(
+    state: &AppState,
+    settings: &crate::models::RuntimeSettings,
+    headers: &HeaderMap,
+) -> String {
+    let explicit = settings.node_mask_public_base_url.trim().trim_end_matches('/');
+    if !explicit.is_empty() {
+        return explicit.to_string();
+    }
+    let req_url = build_request_url(headers, "/", "", settings.trust_proxy);
+    if let Some(origin) = extract_url_origin(&req_url) {
+        return origin;
+    }
+    format!("http://127.0.0.1:{}", state.config.port)
+}
+
 /// Reconstruct the client-facing request URL for audit logs. Forwarded headers
 /// are only trusted when reverse-proxy IP passthrough is enabled.
 fn build_request_url(headers: &HeaderMap, path: &str, query_raw: &str, trust_proxy: bool) -> String {
@@ -1417,7 +1460,11 @@ async fn handle_guarded_request(
             upstream_query_owned = Some(rewritten);
         }
     } else if let Some(rule) = builtin_config_rule {
-        let fetch_url = crate::builtin_rules::upstream_fetch_url(rule, &settings);
+        let fetch_url = crate::builtin_rules::upstream_fetch_url_for_request(
+            rule,
+            &settings,
+            Some(&request_url),
+        );
         let base_query = upstream_query_owned.as_deref().unwrap_or(query_raw);
         if let Some(rewritten) = rewrite_config_query(base_query, &fetch_url) {
             upstream_query_owned = Some(rewritten);
@@ -1732,6 +1779,276 @@ async fn handle_guarded_request(
     )
     .await;
     finish_dispatch_response(state, &meta, result)
+}
+
+struct EphemeralCallbackGuard<'a> {
+    state: &'a AppState,
+    token: String,
+}
+
+impl Drop for EphemeralCallbackGuard<'_> {
+    fn drop(&mut self) {
+        self.state.node_mask.remove_ephemeral_callback(&self.token);
+    }
+}
+
+fn map_agg_target_to_sub(explicit_target: Option<&str>) -> &'static str {
+    match explicit_target
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "clash" | "mihomo" => "clash",
+        "singbox" | "sing-box" => "singbox",
+        "base64" | "mixed" | "shadowrocket" => "mixed",
+        "uri" | "v2ray" | "plain" => "v2ray",
+        _ => "auto",
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn handle_agg_rule_conversion(
+    state: &AppState,
+    method: Method,
+    origin_path: &str,
+    origin_query: &str,
+    headers: &HeaderMap,
+    client_ip: String,
+    prepared: crate::aggregation::PreparedAggProfile,
+    explicit_target: Option<&str>,
+    effective_rule_url: &str,
+    via: &str,
+    short_code: Option<&str>,
+) -> Response {
+    let start = Instant::now();
+    let ts = now_ms();
+    state.metrics.requests_total.fetch_add(1, Ordering::Relaxed);
+    let user_agent = headers
+        .get("user-agent")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+
+    let settings = state.get_settings();
+    let request_url = build_request_url(headers, origin_path, origin_query, settings.trust_proxy);
+    let builtin_config_rule = crate::builtin_rules::rule_from_config_url(effective_rule_url);
+    let dynamic_config_rule =
+        crate::rule_center::dynamic_rule_id_from_config_url(effective_rule_url).and_then(|id| {
+            settings
+                .dynamic_rules
+                .iter()
+                .find(|rule| rule.id == id && rule.status == "published")
+                .cloned()
+        });
+    if builtin_config_rule.is_none()
+        && dynamic_config_rule.is_none()
+        && !effective_rule_url.starts_with('/')
+        && let Err(err) = crate::net_guard::validate_forward_targets(
+            &[],
+            effective_rule_url,
+            state.outbound.policy(),
+        )
+    {
+        return Response::builder()
+            .status(StatusCode::BAD_REQUEST)
+            .header("content-type", "text/plain; charset=utf-8")
+            .header("cache-control", "no-store")
+            .body(Body::from(crate::i18n::localize(err.message())))
+            .unwrap();
+    }
+
+    let ephemeral_token = match state
+        .node_mask
+        .put_ephemeral_callback(prepared.output.body.into_bytes(), "text/plain; charset=utf-8")
+    {
+        Ok(token) => token,
+        Err(err) => {
+            return Response::builder()
+                .status(StatusCode::INTERNAL_SERVER_ERROR)
+                .header("content-type", "text/plain; charset=utf-8")
+                .header("cache-control", "no-store")
+                .body(Body::from(crate::i18n::localize(&err)))
+                .unwrap();
+        }
+    };
+    let _callback_guard = EphemeralCallbackGuard {
+        state,
+        token: ephemeral_token.clone(),
+    };
+
+    let service_origin = resolve_service_callback_origin(state, &settings, headers);
+    let callback_url = format!(
+        "{service_origin}{}{ephemeral_token}",
+        crate::node_mask::MASK_CALLBACK_PREFIX
+    );
+    let upstream_config_url = if let Some(rule) = &dynamic_config_rule {
+        crate::rule_center::dynamic_rule_fetch_url(&rule.id, &settings, Some(&request_url))
+    } else if let Some(rule) = builtin_config_rule {
+        crate::builtin_rules::upstream_fetch_url_for_request(rule, &settings, Some(&request_url))
+    } else if effective_rule_url.starts_with('/') {
+        format!("{service_origin}{effective_rule_url}")
+    } else {
+        effective_rule_url.to_string()
+    };
+
+    let requested_target = map_agg_target_to_sub(explicit_target);
+    let base_query = {
+        let mut ser = url::form_urlencoded::Serializer::new(String::new());
+        ser.append_pair("target", requested_target);
+        ser.append_pair("url", &callback_url);
+        ser.append_pair("config", &upstream_config_url);
+        ser.append_pair("emoji", "true");
+        ser.append_pair("new_name", "true");
+        ser.finish()
+    };
+
+    let upstream_query = if requested_target == "auto" {
+        let effective_ua = upstream_user_agent(headers)
+            .and_then(|value| value.to_str().ok().map(str::to_owned))
+            .unwrap_or_default();
+        rewrite_auto_target_query(&base_query, &effective_ua).unwrap_or(base_query)
+    } else {
+        base_query
+    };
+
+    let parsed = parse_subscription_request("/sub", &upstream_query);
+    let meta = RequestMeta {
+        ts,
+        start,
+        method: &method,
+        query_raw: &upstream_query,
+        origin_path,
+        origin_query,
+        request_url: &request_url,
+        resolved_url: None,
+        short_code,
+        client_ip: &client_ip,
+        user_agent,
+        parsed: &parsed,
+    };
+
+    let decision = state
+        .guard
+        .evaluate(&client_ip, user_agent, &parsed, &settings);
+    if !decision.allowed {
+        match decision.action {
+            RequestAction::Ratelimit => {
+                state.metrics.ratelimited_total.fetch_add(1, Ordering::Relaxed);
+            }
+            _ => {
+                state.metrics.blocked_total.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        let matched = decision.matched_rule;
+        write_log(
+            state,
+            &meta,
+            LogDetails {
+                status_code: decision.status_code,
+                upstream_status: None,
+                response_bytes: 0,
+                action: decision.action,
+                error_message: Some(decision.message.to_string()),
+                userinfo: None,
+                response_kind: None,
+                node_count: None,
+                matched_rule_id: matched.as_ref().map(|r| r.id),
+                matched_rule_type: matched.as_ref().map(|r| r.rule_type),
+                matched_rule_value: matched.map(|r| r.pattern),
+                backend_id: None,
+                backend_name: None,
+                attempts: Vec::new(),
+                cache_status: None,
+            },
+        );
+        return Response::builder()
+            .status(StatusCode::from_u16(decision.status_code).unwrap_or(StatusCode::FORBIDDEN))
+            .header("content-type", "text/plain; charset=utf-8")
+            .header("x-subgate-action", decision.action.as_str())
+            .body(Body::from(decision.message))
+            .unwrap();
+    }
+
+    let sel_ctx = SelectionContext {
+        client_ip: client_ip.clone(),
+        sub_id: None,
+        sticky_url: format!("agg:{}", prepared.profile_id),
+    };
+
+    // mask_enabled is false because the ephemeral /__sg/f/<token> callback is
+    // already scoped to this request and cleaned up immediately on drop.
+    let result = dispatch_with_optional_mask(
+        state,
+        &method,
+        "/sub",
+        &upstream_query,
+        headers,
+        &[],
+        &client_ip,
+        &parsed,
+        None,
+        &sel_ctx,
+        false,
+        short_code,
+    )
+    .await;
+
+    let response_status = result.response.status;
+    let is_head = method == Method::HEAD;
+    let mut response = finish_dispatch_response(state, &meta, result);
+    response
+        .headers_mut()
+        .insert(axum::http::header::VARY, HeaderValue::from_static("User-Agent"));
+    if !response
+        .headers()
+        .contains_key(axum::http::header::CONTENT_DISPOSITION)
+        && let Ok(value) = HeaderValue::from_str(&format!(
+            "attachment; filename=\"{}\"",
+            prepared.output.filename
+        ))
+    {
+        response
+            .headers_mut()
+            .insert(axum::http::header::CONTENT_DISPOSITION, value);
+    }
+    if !response.headers().contains_key("subscription-userinfo")
+        && let Some(userinfo) = prepared.output.userinfo.as_deref()
+        && let Ok(value) = HeaderValue::from_str(userinfo)
+    {
+        response
+            .headers_mut()
+            .insert("subscription-userinfo", value);
+    }
+    if !response.headers().contains_key("profile-update-interval")
+        && let Ok(value) = HeaderValue::from_str(&prepared.output.update_interval_hours.to_string())
+    {
+        response
+            .headers_mut()
+            .insert("profile-update-interval", value);
+    }
+    if is_head {
+        *response.body_mut() = Body::empty();
+    }
+
+    if response_status < 500 {
+        let _ = crate::aggregation::record_profile_access_by_id(
+            &state.db,
+            prepared.profile_id,
+            crate::aggregation::AggAccessLogInput {
+                client_ip: &client_ip,
+                user_agent,
+                format: &parsed.target,
+                via,
+                short_code: short_code.unwrap_or(""),
+                rule_url: effective_rule_url,
+                node_count: prepared.output.node_count,
+                status: response_status,
+                ts,
+            },
+        );
+    }
+
+    response
 }
 
 #[cfg(test)]

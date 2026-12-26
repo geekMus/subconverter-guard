@@ -21,7 +21,7 @@
 | `/convert`、`/getprofile`、`/getruleset`、`/render`、`/sub2clashr`、`/surge2clash`、`/qx-rewrite`、`/qx-script` | GET | subconverter 兼容路径 |
 | `/version`、`/healthz` | GET | 本地生成的版本与健康检查 |
 | `/d/<code>` | GET / HEAD | 本站短链（公开创建仅支持 `/sub?...`；管理端创建的短链同时支持 `/agg/<token>[?target=...]`） |
-| `/agg/<token>` | GET / HEAD | 私有聚合订阅（默认按 User-Agent 自动判断 Clash YAML / Sing-Box JSON / Base64；支持 `?target=` / `?format=clash\|singbox\|base64\|uri`，支持配置默认规则或导出时自定义规则经 `/sub` 转换，返回汇总流量、`Profile-Update-Interval` 与 `Vary: User-Agent`，并记录订阅日志与放出地址统计） |
+| `/agg/<token>` | GET / HEAD | 私有匿名聚合订阅（默认按 User-Agent 自动判断 Clash YAML / Sing-Box JSON / Base64；支持 `?target=` / `?format=clash\|singbox\|base64\|uri`、`?config=` 临时覆盖规则与 `?raw=1` 跳过默认规则；规则转换在后端服务内完成，不依赖 `PUBLIC_BASE_URL`，返回汇总流量、`Profile-Update-Interval` 与 `Vary: User-Agent`，并记录订阅日志） |
 | `/__sg/rules/<id>.ini` | GET / HEAD | 已发布规则的动态渲染（ETag / 304） |
 | `/__sg/f/<token>` | GET / HEAD | 节点脱敏回调（请求级假订阅，`no-store`） |
 | `/`、`/ui/*` | GET | 公开页（可在后台关闭） |
@@ -79,7 +79,7 @@
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `PUBLIC_BASE_URL` | 空 | 对外访问基址，用于内置规则与短链等对外链接 |
+| `PUBLIC_BASE_URL` | 空 | 对外展示/复制基址，仅用于拼接公开分享链接、二维码与一键导入（不影响后端规则转换与数据交互） |
 | `VERSION_PROVIDER` | 空 | 页脚版权归属名称 |
 | `NODE_MASK_ENABLED` / `NODE_MASK_PUBLIC_BASE_URL` | `false` / 空 | 节点脱敏开关与后端可达的回调基址 |
 | `ALERT_WEBHOOK_URL` / `ALERT_COOLDOWN_SEC` | 无 / `300` | 告警 Webhook 与冷却时间 |

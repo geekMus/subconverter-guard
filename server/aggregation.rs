@@ -540,7 +540,7 @@ fn map_profile_row(row: &Row<'_>) -> rusqlite::Result<AggProfileRow> {
     })
 }
 
-fn sanitize_rule_config_url(raw: Option<&str>) -> Result<String, String> {
+pub fn sanitize_rule_config_url(raw: Option<&str>) -> Result<String, String> {
     let trimmed = raw.unwrap_or("").trim();
     if trimmed.is_empty() {
         return Ok(String::new());
@@ -4358,19 +4358,34 @@ pub fn record_profile_access_by_token(
     });
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn serve_profile_by_token_logged(
+pub struct PreparedAggProfile {
+    pub profile_id: i64,
+    pub output: PublicProfileOutput,
+}
+
+pub fn lookup_enabled_profile_meta_by_token(
+    db: &GuardDatabase,
+    token: &str,
+) -> Result<Option<(i64, String)>, String> {
+    let normalized = token.trim().to_ascii_lowercase();
+    if !valid_token(&normalized) {
+        return Ok(None);
+    }
+    db.with_conn(|conn| {
+        let profile = get_profile_by_token_conn(conn, &normalized)?;
+        Ok(profile
+            .filter(|p| p.enabled)
+            .map(|p| (p.id, p.rule_config_url)))
+    })
+    .map_err(|err| err.to_string())
+}
+
+pub fn prepare_profile_by_token(
     db: &GuardDatabase,
     token: &str,
     format: OutputFormat,
     default_refresh_minutes: i64,
-    now: i64,
-    client_ip: &str,
-    user_agent: &str,
-    via: &str,
-    short_code: &str,
-    rule_url: &str,
-) -> Result<Option<PublicProfileOutput>, String> {
+) -> Result<Option<PreparedAggProfile>, String> {
     let normalized = token.trim().to_ascii_lowercase();
     if !valid_token(&normalized) {
         return Ok(None);
@@ -4392,6 +4407,47 @@ pub fn serve_profile_by_token_logged(
         return Ok(None);
     };
     let output = cached_profile_output(db, &profile, &sources_meta, format, default_refresh_minutes)?;
+    Ok(Some(PreparedAggProfile {
+        profile_id: profile.id,
+        output,
+    }))
+}
+
+pub fn record_profile_access_by_id(
+    db: &GuardDatabase,
+    profile_id: i64,
+    log: AggAccessLogInput<'_>,
+) -> Result<(), String> {
+    db.with_conn(|conn| {
+        conn.execute(
+            "UPDATE agg_profiles
+             SET last_access_at = MAX(COALESCE(last_access_at, 0), ?1),
+                 access_count = access_count + 1
+             WHERE id = ?2",
+            params![log.ts, profile_id],
+        )?;
+        insert_agg_access_log_conn(conn, profile_id, &log)
+    })
+    .map_err(|err| err.to_string())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn serve_profile_by_token_logged(
+    db: &GuardDatabase,
+    token: &str,
+    format: OutputFormat,
+    default_refresh_minutes: i64,
+    now: i64,
+    client_ip: &str,
+    user_agent: &str,
+    via: &str,
+    short_code: &str,
+    rule_url: &str,
+) -> Result<Option<PublicProfileOutput>, String> {
+    let Some(prepared) = prepare_profile_by_token(db, token, format, default_refresh_minutes)?
+    else {
+        return Ok(None);
+    };
     let skip_internal_subconverter =
         via == "direct" && user_agent.to_ascii_lowercase().contains("subconverter");
     if !skip_internal_subconverter {
@@ -4402,23 +4458,13 @@ pub fn serve_profile_by_token_logged(
             via,
             short_code,
             rule_url,
-            node_count: output.node_count,
+            node_count: prepared.output.node_count,
             status: 200,
             ts: now,
         };
-        db.with_conn(|conn| {
-            conn.execute(
-                "UPDATE agg_profiles
-                 SET last_access_at = MAX(COALESCE(last_access_at, 0), ?1),
-                     access_count = access_count + 1
-                 WHERE id = ?2",
-                params![now, profile.id],
-            )?;
-            insert_agg_access_log_conn(conn, profile.id, &log)
-        })
-        .map_err(|err| err.to_string())?;
+        record_profile_access_by_id(db, prepared.profile_id, log)?;
     }
-    Ok(Some(output))
+    Ok(Some(prepared.output))
 }
 
 #[cfg(test)]

@@ -10,7 +10,6 @@ import type {
 import {
   Check,
   Copy,
-  Link2,
   RefreshCw,
   RotateCcw,
   Search,
@@ -81,10 +80,16 @@ let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 const normalizedBaseUrl = computed(() => props.publicBaseUrl.trim().replace(/\/+$/, ""));
 const hasPublicBase = computed(() => Boolean(normalizedBaseUrl.value));
 
+const hasLegacyShortLinks = computed(
+  () =>
+    Boolean(stats.value?.shortLinks.length) ||
+    Boolean(stats.value?.byVia.some((item) => item.name === "short_link")),
+);
+
 const tabOptions = computed(() => [
   {
     value: "links",
-    label: t("放出地址 ({count})", { count: stats.value?.issuedLinkCount ?? props.profile?.issuedLinkCount ?? 0 }),
+    label: t("统计概览"),
   },
   {
     value: "logs",
@@ -95,8 +100,8 @@ const tabOptions = computed(() => [
 const viaOptions = computed(() => [
   { value: "", label: t("全部方式") },
   { value: "direct", label: t("直接订阅") },
-  { value: "short_link", label: t("短链订阅") },
   { value: "convert", label: t("规则转换") },
+  ...(hasLegacyShortLinks.value ? [{ value: "short_link", label: t("历史短链") }] : []),
 ]);
 
 const maxDailyCount = computed(() => {
@@ -331,7 +336,7 @@ async function confirmResetToken() {
   try {
     await api.resetAggProfileToken(profile.id);
     resetTokenOpen.value = false;
-    emit("notify", t("已重置直链并停用旧短链"), "ok");
+    emit("notify", t("已重置匿名订阅链接"), "ok");
     await loadStats();
     emit("changed");
   } catch (err) {
@@ -446,7 +451,7 @@ function logRowKey(row: AggProfileAccessLog): number {
   <UiDialog
     :open="open"
     :title="profile ? t('订阅统计与日志 · {name}', { name: profile.name }) : t('订阅统计与日志')"
-    :description="t('查看已放出的订阅地址、拉取趋势与每次订阅的具体时间')"
+    :description="t('查看匿名订阅链接状态、拉取趋势与每次订阅的具体时间')"
     size="xl"
     @update:open="emit('update:open', $event)"
   >
@@ -454,17 +459,12 @@ function logRowKey(row: AggProfileAccessLog): number {
       <!-- 4-cell KPI strip -->
       <div class="st-agg-stats-kpis">
         <div class="st-agg-stats-kpi">
-          <span class="st-agg-stats-kpi-label">{{ t("放出订阅地址") }}</span>
-          <strong class="mono text-[1.25rem] font-bold leading-tight text-ink">
-            {{ stats?.issuedLinkCount ?? profile.issuedLinkCount }}
+          <span class="st-agg-stats-kpi-label">{{ t("订阅状态") }}</span>
+          <strong class="text-[1.1rem] font-bold leading-tight text-ink">
+            {{ directEnabled ? t("启用中") : t("已停用") }}
           </strong>
           <span class="text-[11px] text-ink-3">
-            {{
-              t("直链 {direct} + 有效短链 {short}", {
-                direct: directEnabled ? 1 : 0,
-                short: stats?.activeShortLinkCount ?? profile.activeShortLinkCount,
-              })
-            }}
+            {{ profile.ruleConfigUrl ? t("已启用默认规则") : t("直接聚合输出") }}
           </span>
         </div>
         <div class="st-agg-stats-kpi">
@@ -513,11 +513,11 @@ function logRowKey(row: AggProfileAccessLog): number {
       <div v-if="activeTab === 'links'" class="space-y-3">
         <p v-if="statsError" class="rounded-field bg-danger-soft px-3 py-2 text-xs text-danger">{{ statsError }}</p>
 
-        <!-- Direct base link with full cancel/reset controls -->
+        <!-- Anonymous subscription link with reset/toggle controls -->
         <section class="st-agg-stats-panel">
           <div class="st-agg-stats-panel-head">
             <div class="flex flex-wrap items-center gap-2">
-              <span class="text-xs font-semibold text-ink">{{ t("基础直链") }}</span>
+              <span class="text-xs font-semibold text-ink">{{ t("匿名订阅链接") }}</span>
               <el-tag
                 class="st-pill st-pill--dot st-pill--compact"
                 :class="directEnabled ? 'st-pill--ok' : ''"
@@ -567,14 +567,13 @@ function logRowKey(row: AggProfileAccessLog): number {
           </div>
         </section>
 
-        <!-- Issued short links -->
-        <section class="st-agg-stats-panel">
+        <!-- Legacy short links (only shown when historical records exist) -->
+        <section v-if="stats && stats.shortLinks.length > 0" class="st-agg-stats-panel">
           <div class="st-agg-stats-panel-head">
             <span class="text-xs font-semibold text-ink">
-              {{ t("已生成的短链 ({active}/{total})", { active: stats?.activeShortLinkCount ?? 0, total: stats?.totalShortLinkCount ?? 0 }) }}
+              {{ t("历史短链 ({active}/{total})", { active: stats.activeShortLinkCount, total: stats.totalShortLinkCount }) }}
             </span>
             <UiButton
-              v-if="stats && stats.shortLinks.length > 0"
               variant="danger-quiet"
               size="sm"
               @click="clearShortLinksOpen = true"
@@ -583,17 +582,7 @@ function logRowKey(row: AggProfileAccessLog): number {
               {{ t("全部撤销") }}
             </UiButton>
           </div>
-          <div v-if="statsLoading && !stats" class="st-agg-loading-box">
-            <RefreshCw class="h-4 w-4 animate-spin text-ink-3" />
-            <span>{{ t("正在加载统计数据...") }}</span>
-          </div>
-          <EmptyState
-            v-else-if="!stats || stats.shortLinks.length === 0"
-            :icon="Link2"
-            :title="t('还没有为该分组生成短链')"
-            :description="t('在「导出订阅」弹窗中点击「生成短链订阅」，即可统一在这里统计、启停与吊销。')"
-          />
-          <div v-else class="st-agg-short-list">
+          <div class="st-agg-short-list">
             <div v-for="link in stats.shortLinks" :key="link.id" class="st-agg-short-row">
               <div class="min-w-0 flex-1 space-y-1">
                 <div class="flex flex-wrap items-center gap-1.5">
@@ -740,7 +729,7 @@ function logRowKey(row: AggProfileAccessLog): number {
             <el-input
               v-model="logsSearch"
               clearable
-              :placeholder="t('搜索 IP、客户端或短码')"
+              :placeholder="t('搜索 IP、客户端或规则')"
               :aria-label="t('搜索订阅日志')"
               @clear="applyLogSearch"
             >
@@ -872,7 +861,7 @@ function logRowKey(row: AggProfileAccessLog): number {
   <ConfirmDialog
     :open="resetTokenOpen"
     :title="t('重置并作废旧地址')"
-    :message="profile ? t('重置后「{name}」的旧直链会立即失效，已放出的短链也会同步停用，客户端需更换新链接。', { name: profile.name }) : ''"
+    :message="profile ? t('重置后「{name}」的旧匿名订阅链接会立即失效，客户端需更换新链接。', { name: profile.name }) : ''"
     :confirm-label="t('确认重置')"
     :loading="resettingToken"
     @update:open="(val) => !val && (resetTokenOpen = false)"

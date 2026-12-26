@@ -2024,34 +2024,19 @@ async fn public_fallback_handler(
             {
                 return public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state);
             }
-            let explicit =
-                explicit_agg_format_param(target_query).or_else(|| explicit_agg_format_param(&query_raw));
-            let ua = headers
-                .get(header::USER_AGENT)
-                .and_then(|value| value.to_str().ok())
-                .unwrap_or("");
-            let output_format = crate::aggregation::resolve_output_format(explicit.as_deref(), Some(ua));
-            return match crate::aggregation::serve_profile_by_token_logged(
-                &state.db,
+            return handle_agg_public_request(
+                &state,
+                method,
+                &path,
+                &query_raw,
                 raw_token,
-                output_format,
-                settings.agg_default_refresh_minutes,
-                now,
-                &client_ip,
-                ua,
+                target_query,
+                &headers,
+                client_ip,
                 "short_link",
-                &code,
-                "",
-            ) {
-                Ok(Some(output)) => build_agg_public_response(output, method == Method::HEAD),
-                Ok(None) => public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state),
-                Err(_) => public_error_response(
-                    &method,
-                    &headers,
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    &state,
-                ),
-            };
+                Some(&code),
+            )
+            .await;
         }
         if target_path != "/sub" {
             return public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state);
@@ -2082,30 +2067,21 @@ async fn public_fallback_handler(
                 .insert(header::ALLOW, HeaderValue::from_static("GET,HEAD"));
             return res;
         }
-        let explicit = explicit_agg_format_param(&query_raw);
-        let ua = headers
-            .get(header::USER_AGENT)
-            .and_then(|value| value.to_str().ok())
-            .unwrap_or("");
-        let output_format = crate::aggregation::resolve_output_format(explicit.as_deref(), Some(ua));
         let settings = state.get_settings();
         let client_ip = public_client_ip(&state, &settings, &headers, addr);
-        return match crate::aggregation::serve_profile_by_token_logged(
-            &state.db,
+        return handle_agg_public_request(
+            &state,
+            method,
+            &path,
+            &query_raw,
             raw_token,
-            output_format,
-            settings.agg_default_refresh_minutes,
-            now_ms(),
-            &client_ip,
-            ua,
+            "",
+            &headers,
+            client_ip,
             "direct",
-            "",
-            "",
-        ) {
-            Ok(Some(output)) => build_agg_public_response(output, method == Method::HEAD),
-            Ok(None) => public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state),
-            Err(_) => public_error_response(&method, &headers, StatusCode::INTERNAL_SERVER_ERROR, &state),
-        };
+            None,
+        )
+        .await;
     }
 
     if is_guarded_path(&path) {
@@ -2270,17 +2246,160 @@ fn build_agg_public_response(output: crate::aggregation::PublicProfileOutput, is
     res
 }
 
-fn explicit_agg_format_param(query_raw: &str) -> Option<String> {
+fn agg_query_params(query_raw: &str) -> (Option<String>, Option<String>, bool) {
     let mut explicit_target: Option<String> = None;
     let mut explicit_format: Option<String> = None;
+    let mut config_override: Option<String> = None;
+    let mut raw_mode = false;
     for (k, v) in url::form_urlencoded::parse(query_raw.as_bytes()) {
         if k.eq_ignore_ascii_case("target") && explicit_target.is_none() {
-            explicit_target = Some(v.into_owned());
+            let trimmed = v.trim();
+            if !trimmed.is_empty() {
+                explicit_target = Some(trimmed.to_string());
+            }
         } else if k.eq_ignore_ascii_case("format") && explicit_format.is_none() {
-            explicit_format = Some(v.into_owned());
+            let trimmed = v.trim();
+            if !trimmed.is_empty() {
+                explicit_format = Some(trimmed.to_string());
+            }
+        } else if k.eq_ignore_ascii_case("config") && config_override.is_none() {
+            let trimmed = v.trim();
+            if !trimmed.is_empty() {
+                config_override = Some(trimmed.to_string());
+            }
+        } else if k.eq_ignore_ascii_case("raw") {
+            let val = v.trim();
+            if val == "1" || val.eq_ignore_ascii_case("true") {
+                raw_mode = true;
+            }
         }
     }
-    explicit_target.or(explicit_format)
+    (explicit_target.or(explicit_format), config_override, raw_mode)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn handle_agg_public_request(
+    state: &AppState,
+    method: Method,
+    origin_path: &str,
+    origin_query: &str,
+    raw_token: &str,
+    target_query: &str,
+    headers: &HeaderMap,
+    client_ip: String,
+    base_via: &str,
+    short_code: Option<&str>,
+) -> Response {
+    let settings = state.get_settings();
+    let (target_fmt, target_cfg, target_raw) = agg_query_params(target_query);
+    let (origin_fmt, origin_cfg, origin_raw) = agg_query_params(origin_query);
+    let explicit_target = origin_fmt.or(target_fmt);
+    let config_override = origin_cfg.or(target_cfg);
+    let raw_mode = origin_raw || target_raw;
+
+    let (_profile_id, profile_rule_url) = match crate::aggregation::lookup_enabled_profile_meta_by_token(
+        &state.db,
+        raw_token,
+    ) {
+        Ok(Some(meta)) => meta,
+        Ok(None) => return public_error_response(&method, headers, StatusCode::NOT_FOUND, state),
+        Err(_) => {
+            return public_error_response(
+                &method,
+                headers,
+                StatusCode::INTERNAL_SERVER_ERROR,
+                state,
+            );
+        }
+    };
+
+    let effective_rule = if raw_mode {
+        String::new()
+    } else if let Some(cfg) = config_override {
+        match crate::aggregation::sanitize_rule_config_url(Some(&cfg)) {
+            Ok(url) => url,
+            Err(err) => {
+                return body_response(
+                    StatusCode::BAD_REQUEST,
+                    "text/plain; charset=utf-8",
+                    crate::i18n::localize(&err),
+                    method == Method::HEAD,
+                    "no-store",
+                );
+            }
+        }
+    } else {
+        profile_rule_url
+    };
+
+    if !effective_rule.is_empty() && settings.public_convert_enabled {
+        let prepared = match crate::aggregation::prepare_profile_by_token(
+            &state.db,
+            raw_token,
+            crate::aggregation::OutputFormat::Base64,
+            settings.agg_default_refresh_minutes,
+        ) {
+            Ok(Some(prepared)) => prepared,
+            Ok(None) => {
+                return public_error_response(&method, headers, StatusCode::NOT_FOUND, state);
+            }
+            Err(_) => {
+                return public_error_response(
+                    &method,
+                    headers,
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    state,
+                );
+            }
+        };
+        let via = if short_code.is_some() {
+            "short_link"
+        } else {
+            "convert"
+        };
+        return crate::proxy::handle_agg_rule_conversion(
+            state,
+            method,
+            origin_path,
+            origin_query,
+            headers,
+            client_ip,
+            prepared,
+            explicit_target.as_deref(),
+            &effective_rule,
+            via,
+            short_code,
+        )
+        .await;
+    }
+
+    let ua = headers
+        .get(header::USER_AGENT)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("");
+    let output_format =
+        crate::aggregation::resolve_output_format(explicit_target.as_deref(), Some(ua));
+    match crate::aggregation::serve_profile_by_token_logged(
+        &state.db,
+        raw_token,
+        output_format,
+        settings.agg_default_refresh_minutes,
+        now_ms(),
+        &client_ip,
+        ua,
+        base_via,
+        short_code.unwrap_or(""),
+        "",
+    ) {
+        Ok(Some(output)) => build_agg_public_response(output, method == Method::HEAD),
+        Ok(None) => public_error_response(&method, headers, StatusCode::NOT_FOUND, state),
+        Err(_) => public_error_response(
+            &method,
+            headers,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            state,
+        ),
+    }
 }
 
 /// Public entrypoint router: converter UI/assets, /d short links, guarded
@@ -9856,6 +9975,19 @@ rules:
             "https://example.com/custom-rule.ini"
         );
 
+        // Clear default rule URL before verifying direct /d short-link aggregation.
+        let cleared_rule: serde_json::Value = auth(
+            client.patch(format!("{admin_base}/api/admin/aggregation/profiles/{profile_id}")),
+        )
+        .json(&json!({ "ruleConfigUrl": "" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(cleared_rule["ruleConfigUrl"], "");
+
         // Create an admin short link targeting /agg/<new_token> directly and fetch via /d/<code>.
         let agg_short_resp = auth(client.post(format!("{admin_base}/api/admin/short-links")))
             .json(&json!({
@@ -9950,6 +10082,16 @@ rules:
             "/__sg/rules/subgate-default.ini"
         );
 
+        // Passing ?raw=1 bypasses the saved rule and returns direct aggregation.
+        assert_eq!(
+            client
+                .get(format!("{public_base}/agg/{new_token}?raw=1"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
         // Resetting profile token disables existing short links so dead links stop counting as active.
         let reset_again: serde_json::Value = auth(
             client.post(format!("{admin_base}/api/admin/aggregation/profiles/{profile_id}/reset-token")),
@@ -10048,7 +10190,7 @@ rules:
         );
         assert_eq!(
             client
-                .get(format!("{public_base}/agg/{new_token}"))
+                .get(format!("{public_base}/agg/{new_token}?raw=1"))
                 .send()
                 .await
                 .unwrap()
@@ -10107,6 +10249,216 @@ rules:
             StatusCode::OK
         );
         let _ = state;
+    }
+
+    #[tokio::test]
+    async fn agg_profile_backend_rule_conversion_ignores_bogus_public_base_url() {
+        use axum::extract::Query;
+        use std::sync::{Arc, Mutex};
+
+        let (state, public_base, admin_base, client) = test_admin_state().await;
+        let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
+
+        // Configure a bogus display-only publicBaseUrl; backend conversion must never use it.
+        let mut settings = (*state.get_settings()).clone();
+        settings.public_base_url = "https://bogus-display-only.invalid".into();
+        settings.builtin_fetch_mode = "self_hosted".into();
+        state.set_settings(settings);
+
+        let body_text = format!(
+            "proxies:\n  - {{name: '香港 01', type: ss, server: hk.example.com, port: 8388, cipher: aes-128-gcm, pass{}: secret}}\n",
+            "word"
+        );
+        let source_router = Router::new().route(
+            "/sub",
+            axum_get(move || {
+                let body = body_text.clone();
+                async move {
+                    Response::builder()
+                        .status(StatusCode::OK)
+                        .header("content-type", "text/yaml; charset=utf-8")
+                        .header(
+                            "subscription-userinfo",
+                            "upload=10; download=20; total=100; expire=1798761600",
+                        )
+                        .body(Body::from(body))
+                        .unwrap()
+                }
+            }),
+        );
+        let source_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let source_addr = source_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(source_listener, source_router).await.unwrap();
+        });
+
+        // Mock subconverter that captures the callback/config URLs and actually fetches the ephemeral callback.
+        let seen_queries: Arc<Mutex<Vec<(String, String, String)>>> = Arc::new(Mutex::new(Vec::new()));
+        let seen_queries_ref = Arc::clone(&seen_queries);
+        let mock_sub_router = Router::new().route(
+            "/sub",
+            axum_get(move |Query(params): Query<std::collections::HashMap<String, String>>| {
+                let seen_queries_ref = Arc::clone(&seen_queries_ref);
+                async move {
+                    let target = params.get("target").cloned().unwrap_or_default();
+                    let url_param = params.get("url").cloned().unwrap_or_default();
+                    let config_param = params.get("config").cloned().unwrap_or_default();
+                    let fetch_res = reqwest::Client::new()
+                        .get(&url_param)
+                        .send()
+                        .await
+                        .expect("subconverter must fetch ephemeral callback URL");
+                    assert_eq!(fetch_res.status(), StatusCode::OK);
+                    let callback_body = fetch_res.text().await.unwrap();
+                    assert!(!callback_body.trim().is_empty());
+                    seen_queries_ref
+                        .lock()
+                        .unwrap()
+                        .push((target, url_param, config_param));
+                    Response::builder()
+                        .status(StatusCode::OK)
+                        .header("content-type", "text/yaml; charset=utf-8")
+                        .body(Body::from("proxies:\n  - {name: 'CONVERTED-HK', type: ss, server: hk.example.com, port: 8388}\n"))
+                        .unwrap()
+                }
+            }),
+        );
+        let sub_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let sub_addr = sub_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(sub_listener, mock_sub_router).await.unwrap();
+        });
+
+        state
+            .db
+            .insert_backend(
+                "mock-sub",
+                &format!("http://{sub_addr}"),
+                "",
+                1,
+                true,
+                false,
+                None,
+                "",
+                "manual",
+            )
+            .unwrap();
+        crate::admin::reload_pool_from_db(&state).unwrap();
+
+        let source_res: serde_json::Value = auth(
+            client.post(format!("{admin_base}/api/admin/aggregation/sources")),
+        )
+        .json(&json!({
+            "name": "Convert Source",
+            "url": format!("http://{source_addr}/sub")
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        let source_id = source_res["id"].as_i64().unwrap();
+
+        let profile_res: serde_json::Value = auth(
+            client.post(format!("{admin_base}/api/admin/aggregation/profiles")),
+        )
+        .json(&json!({
+            "name": "Convert Group",
+            "sourceIds": [source_id],
+            "ruleConfigUrl": "/__sg/rules/subgate-default.ini"
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        let profile_id = profile_res["id"].as_i64().unwrap();
+        let token = profile_res["token"].as_str().unwrap().to_string();
+
+        // 1. Default rule applies inside backend /agg/<token> using live service origin (NOT bogus publicBaseUrl).
+        let converted = client
+            .get(format!("{public_base}/agg/{token}"))
+            .header("user-agent", "ClashVerge/2.0")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(converted.status(), StatusCode::OK);
+        assert_eq!(
+            converted.headers().get("vary").and_then(|v| v.to_str().ok()),
+            Some("User-Agent")
+        );
+        assert_eq!(
+            converted
+                .headers()
+                .get("subscription-userinfo")
+                .and_then(|v| v.to_str().ok()),
+            Some("upload=10; download=20; total=100; expire=1798761600")
+        );
+        let converted_body = converted.text().await.unwrap();
+        assert!(converted_body.contains("CONVERTED-HK"), "{converted_body}");
+
+        let callback_token = {
+            let captured = seen_queries.lock().unwrap();
+            assert_eq!(captured.len(), 1);
+            let (target, url_param, config_param) = &captured[0];
+            assert_eq!(target, "clash");
+            assert!(url_param.starts_with(&format!("{public_base}/__sg/f/")), "{url_param}");
+            assert!(!url_param.contains("bogus-display-only"), "{url_param}");
+            assert_eq!(
+                config_param,
+                &format!("{public_base}/__sg/rules/subgate-default.ini")
+            );
+            assert!(!config_param.contains("bogus-display-only"), "{config_param}");
+            url_param
+                .rsplit('/')
+                .next()
+                .unwrap()
+                .to_string()
+        };
+        // Ephemeral callback must be removed immediately after request completes.
+        assert!(state.node_mask.get_callback(&callback_token).is_none());
+
+        // 2. ?raw=1 bypasses subconverter and returns direct aggregation.
+        let raw_res = client
+            .get(format!("{public_base}/agg/{token}?raw=1"))
+            .header("user-agent", "ClashVerge/2.0")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(raw_res.status(), StatusCode::OK);
+        let raw_body = raw_res.text().await.unwrap();
+        assert!(raw_body.contains("香港 01"), "{raw_body}");
+        assert_eq!(seen_queries.lock().unwrap().len(), 1);
+
+        // 3. Invalid ?config= is rejected with 400 Bad Request.
+        let bad_cfg = client
+            .get(format!("{public_base}/agg/{token}?config=javascript%3Aalert(1)"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(bad_cfg.status(), StatusCode::BAD_REQUEST);
+
+        // 4. Exactly 2 agg access logs recorded (1 convert + 1 direct, zero double-logging).
+        let logs: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/aggregation/profiles/{profile_id}/logs")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(logs["total"], 2, "{logs}");
+        let vias: Vec<&str> = logs["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["via"].as_str().unwrap())
+            .collect();
+        assert!(vias.contains(&"convert"), "{vias:?}");
+        assert!(vias.contains(&"direct"), "{vias:?}");
     }
 
     #[test]

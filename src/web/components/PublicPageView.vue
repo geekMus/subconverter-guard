@@ -2765,7 +2765,7 @@ onMounted(() => {
                       {{ fieldErrors.publicBaseUrl }}
                     </p>
                     <p v-else class="st-hint">
-                      {{ t("填写本站对外访问的协议、域名与可选端口（如 https://sub.example.com，不要带路径）；用于生成完整的聚合订阅链接、短链、二维码与一键导入链接。") }}
+                      {{ t("仅用于拼接对外展示、复制、二维码与一键导入链接（如 https://sub.example.com，不要带路径）；规则转换与后端数据交互直接绑定当前服务，不依赖此项。") }}
                     </p>
                   </div>
                   <div class="st-more-switches">

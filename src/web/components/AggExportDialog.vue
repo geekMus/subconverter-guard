@@ -6,12 +6,10 @@ import {
   Copy,
   ExternalLink,
   Globe,
-  Scissors,
   Smartphone,
   Sparkles,
 } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
-import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
 import { useCopyFeedback } from "../composables/useCopyFeedback";
 import { generateQrSvg } from "@shared/qrcode";
@@ -27,13 +25,11 @@ const props = withDefaults(
     profile: AggProfileView | null;
     publicBaseUrl: string;
     publicConvertEnabled: boolean;
-    shortLinkEnabled: boolean;
     remoteConfigs: RemoteConfigItem[];
   }>(),
   {
     publicBaseUrl: "",
     publicConvertEnabled: false,
-    shortLinkEnabled: false,
     remoteConfigs: () => [],
   },
 );
@@ -42,7 +38,6 @@ const emit = defineEmits<{
   "update:open": [open: boolean];
   notify: [msg: string, tone?: "ok" | "err"];
   openPublicSettings: [section?: "services" | "shortlink" | "base-url"];
-  shortLinkCreated: [];
 }>();
 
 const { isCopied, markCopied, clearCopyFeedback } = useCopyFeedback();
@@ -50,13 +45,6 @@ const { isCopied, markCopied, clearCopyFeedback } = useCopyFeedback();
 const selectedFormat = ref<AggOutputFormat>("auto");
 const selectedRuleMode = ref("");
 const customRuleUrl = ref("");
-
-const shortCodeInput = ref("");
-const shortNoteInput = ref("");
-const creatingShort = ref(false);
-const shortUrl = ref("");
-const useShortLink = ref(true);
-const shortError = ref("");
 
 const normalizedBaseUrl = computed(() => props.publicBaseUrl.trim().replace(/\/+$/, ""));
 const hasPublicBase = computed(() => Boolean(normalizedBaseUrl.value));
@@ -132,51 +120,34 @@ const customRuleError = computed(() => {
 
 const ruleModeActive = computed(() => Boolean(effectiveRuleUrl.value) && !customRuleError.value);
 
-function mapFormatToSubTarget(format: AggOutputFormat): string {
-  switch (format) {
-    case "clash":
-      return "clash";
-    case "singbox":
-      return "singbox";
-    case "base64":
-      return "mixed";
-    case "uri":
-      return "v2ray";
-    default:
-      return "auto";
-  }
-}
-
 const activePath = computed(() => {
   const p = props.profile;
-  if (!p || !hasPublicBase.value) return "";
-  if (ruleModeActive.value) {
-    const resolvedRuleUrl = effectiveRuleUrl.value.startsWith("/")
-      ? `${normalizedBaseUrl.value}${effectiveRuleUrl.value}`
-      : effectiveRuleUrl.value;
-    const sourceAggUrl = `${normalizedBaseUrl.value}${p.link}?target=base64`;
-    const params: Array<[string, string]> = [
-      ["target", mapFormatToSubTarget(selectedFormat.value)],
-      ["url", sourceAggUrl],
-      ["config", resolvedRuleUrl],
-      ["emoji", "true"],
-      ["new_name", "true"],
-    ];
-    return `/sub?${params.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join("&")}`;
+  if (!p) return "";
+  const params: Array<[string, string]> = [];
+  if (selectedFormat.value !== "auto") {
+    params.push(["target", selectedFormat.value]);
   }
-  return selectedFormat.value === "auto" ? p.link : `${p.link}?target=${selectedFormat.value}`;
+  if (props.publicConvertEnabled) {
+    const defaultRule = (p.ruleConfigUrl ?? "").trim();
+    const chosenRule = customRuleError.value ? "" : effectiveRuleUrl.value;
+    if (chosenRule && chosenRule !== defaultRule) {
+      params.push(["config", chosenRule]);
+    } else if (!chosenRule && defaultRule) {
+      params.push(["raw", "1"]);
+    }
+  }
+  if (params.length === 0) return p.link;
+  const qs = params.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join("&");
+  return `${p.link}?${qs}`;
 });
 
 const activeUrl = computed(() =>
   hasPublicBase.value && activePath.value ? `${normalizedBaseUrl.value}${activePath.value}` : "",
 );
 
-const displayUrl = computed(() =>
-  useShortLink.value && shortUrl.value ? shortUrl.value : activeUrl.value,
-);
+const displayUrl = computed(() => activeUrl.value);
 
 const outputBadgeLabel = computed(() => {
-  if (useShortLink.value && shortUrl.value) return t("短链订阅");
   if (ruleModeActive.value) return t("规则转换");
   if (selectedFormat.value === "auto") return t("自动识别");
   return exportOptions.value.find((opt) => opt.value === selectedFormat.value)?.label ?? "";
@@ -229,19 +200,9 @@ watch(
     if (!open) return;
     selectedFormat.value = "auto";
     initRuleSelection(props.profile);
-    shortCodeInput.value = "";
-    shortNoteInput.value = "";
-    shortUrl.value = "";
-    useShortLink.value = true;
-    shortError.value = "";
     clearCopyFeedback();
   },
 );
-
-watch([selectedFormat, selectedRuleMode, customRuleUrl], () => {
-  shortUrl.value = "";
-  shortError.value = "";
-});
 
 async function copyText(text: string, key: string, msg: string) {
   if (!text) return;
@@ -251,29 +212,6 @@ async function copyText(text: string, key: string, msg: string) {
     emit("notify", msg, "ok");
   } catch {
     emit("notify", t("复制失败，请手动复制"), "err");
-  }
-}
-
-async function createShortLink() {
-  if (!props.profile || !activePath.value || creatingShort.value) return;
-  creatingShort.value = true;
-  shortError.value = "";
-  try {
-    const modeLabel = ruleModeActive.value ? t("规则转换") : t("直接聚合");
-    const defaultNote = `${props.profile.name} (${modeLabel})`;
-    const created = await api.createShortLink({
-      targetPath: activePath.value,
-      code: shortCodeInput.value.trim() || undefined,
-      note: shortNoteInput.value.trim() || defaultNote,
-    });
-    shortUrl.value = `${normalizedBaseUrl.value}/d/${created.code}`;
-    useShortLink.value = true;
-    emit("notify", t("短链订阅已生成"), "ok");
-    emit("shortLinkCreated");
-  } catch (err) {
-    shortError.value = err instanceof Error ? err.message : t("短链生成失败，请稍后重试");
-  } finally {
-    creatingShort.value = false;
   }
 }
 
@@ -287,7 +225,7 @@ function goConfigureBaseUrl() {
   <UiDialog
     :open="open"
     :title="profile ? t('导出订阅 · {name}', { name: profile.name }) : t('导出订阅')"
-    :description="t('支持自动识别客户端、自定义分流规则与生成短链订阅')"
+    :description="t('支持自动识别客户端与自定义分流规则，订阅地址本身已匿名隔离')"
     size="lg"
     @update:open="emit('update:open', $event)"
   >
@@ -298,7 +236,7 @@ function goConfigureBaseUrl() {
         </span>
         <h3 class="text-sm font-semibold text-ink">{{ t("请先配置公开访问地址") }}</h3>
         <p class="max-w-md text-xs leading-relaxed text-ink-2">
-          {{ t("导出完整订阅链接、二维码、一键导入与规则转换短链前，需要先设置本站公网域名（如 https://sub.example.com）。配置完成后即可直接使用。") }}
+          {{ t("导出完整订阅链接、二维码与一键导入前，需要先设置本站对外访问地址（如 https://sub.example.com）。配置仅用于拼接展示地址，规则转换与数据交互由后端服务直接完成。") }}
         </p>
         <UiButton variant="primary" size="sm" @click="goConfigureBaseUrl">
           {{ t("前往配置公开访问地址") }}
@@ -353,7 +291,7 @@ function goConfigureBaseUrl() {
           />
           <p v-if="customRuleError" class="st-field-error" role="alert">{{ customRuleError }}</p>
           <p v-else-if="ruleModeActive" class="text-[11px] text-ink-3">
-            {{ t("导出链接将通过本站 /sub 套用所选分流规则，并自动进行节点重命名与 Emoji 处理。") }}
+            {{ t("后端将在请求该匿名链接时直接调用转换服务套用所选分流规则，不会暴露任何上游订阅源地址。") }}
           </p>
         </div>
 
@@ -364,20 +302,10 @@ function goConfigureBaseUrl() {
               <span class="text-xs font-semibold text-ink">{{ t("订阅链接") }}</span>
               <span class="st-exp-badge">{{ outputBadgeLabel }}</span>
             </div>
-            <div class="flex items-center gap-2">
-              <button
-                v-if="shortUrl"
-                type="button"
-                class="st-exp-switch-link"
-                @click="useShortLink = !useShortLink"
-              >
-                {{ useShortLink ? t("查看原链接") : t("切回短链") }}
-              </button>
-              <span class="inline-flex items-center gap-1.5 text-[11px] text-ok">
-                <span class="h-1.5 w-1.5 rounded-full bg-ok" aria-hidden="true" />
-                {{ t("已就绪 · 可直接导入") }}
-              </span>
-            </div>
+            <span class="inline-flex items-center gap-1.5 text-[11px] text-ok">
+              <span class="h-1.5 w-1.5 rounded-full bg-ok" aria-hidden="true" />
+              {{ t("已就绪 · 可直接导入") }}
+            </span>
           </div>
           <div class="st-exp-output-row">
             <output class="mono st-exp-output-value">{{ displayUrl }}</output>
@@ -385,45 +313,13 @@ function goConfigureBaseUrl() {
               variant="primary"
               size="sm"
               class="shrink-0"
-              @click="copyText(displayUrl, 'exp:active', useShortLink && shortUrl ? t('已复制短链订阅') : t('已复制订阅链接'))"
+              @click="copyText(displayUrl, 'exp:active', t('已复制订阅链接'))"
             >
               <Check v-if="isCopied('exp:active')" class="h-3.5 w-3.5" />
               <Copy v-else class="h-3.5 w-3.5" />
               {{ isCopied("exp:active") ? t("已复制") : t("复制链接") }}
             </UiButton>
           </div>
-
-          <!-- First-class short link generation bar -->
-          <div v-if="shortLinkEnabled" class="st-exp-short-bar">
-            <div class="grid flex-1 grid-cols-1 gap-2 sm:grid-cols-2">
-              <el-input
-                v-model="shortCodeInput"
-                maxlength="32"
-                class="mono"
-                :placeholder="t('自定义短码（可选）')"
-                :aria-label="t('自定义短码')"
-                spellcheck="false"
-              />
-              <el-input
-                v-model="shortNoteInput"
-                maxlength="80"
-                :placeholder="t('短链备注（如 手机 / 朋友）')"
-                :aria-label="t('短链备注')"
-              />
-            </div>
-            <UiButton
-              variant="quiet"
-              size="sm"
-              class="shrink-0"
-              :disabled="Boolean(customRuleError)"
-              :loading="creatingShort"
-              @click="createShortLink"
-            >
-              <Scissors class="h-3.5 w-3.5" />
-              {{ shortUrl ? t("再生成一个短链") : t("生成短链订阅") }}
-            </UiButton>
-          </div>
-          <p v-if="shortError" class="text-[11.5px] text-danger">{{ shortError }}</p>
         </div>
 
         <!-- One-click import & QR code (always encodes displayUrl) -->
@@ -452,11 +348,7 @@ function goConfigureBaseUrl() {
               </a>
             </div>
             <p class="text-[11px] leading-relaxed text-ink-3">
-              {{
-                useShortLink && shortUrl
-                  ? t("当前二维码与一键导入均使用短链订阅，可在「统计与日志」中随时启停或吊销。")
-                  : t("一键导入使用当前链接；推荐生成短链订阅，方便隐藏原地址并统计分发数量。")
-              }}
+              {{ t("聚合链接已使用匿名令牌隔离原始订阅源，可直接扫码或一键导入客户端；如需作废旧链接，可在「统计与日志」中重置。") }}
             </p>
           </div>
 
@@ -611,14 +503,6 @@ function goConfigureBaseUrl() {
   line-height: 1.5;
   user-select: all;
 }
-.st-exp-short-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding-top: 6px;
-  border-top: 1px dashed var(--st-line);
-}
 .st-exp-quick {
   display: flex;
   flex-wrap: wrap;
@@ -677,10 +561,6 @@ function goConfigureBaseUrl() {
     grid-template-columns: minmax(0, 1fr);
   }
   .st-exp-output-row {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .st-exp-short-bar {
     flex-direction: column;
     align-items: stretch;
   }

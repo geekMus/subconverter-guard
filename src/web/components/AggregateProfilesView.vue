@@ -51,7 +51,6 @@ const profiles = ref<AggProfileView[]>([]);
 const sources = ref<AggSourceView[]>([]);
 const publicAggregationEnabled = ref(true);
 const publicConvertEnabled = ref(true);
-const shortLinkEnabled = ref(true);
 const publicBaseUrl = ref("");
 const remoteConfigs = ref<RemoteConfigItem[]>([]);
 const loading = ref(true);
@@ -126,7 +125,6 @@ const summary = computed(() => {
     nodes: profiles.value.reduce((sum, item) => sum + (item.enabled ? item.nodeCount : 0), 0),
     sources: uniqueSources.size,
     access: profiles.value.reduce((sum, item) => sum + item.accessCount, 0),
-    issuedLinks: profiles.value.reduce((sum, item) => sum + item.issuedLinkCount, 0),
   };
 });
 
@@ -183,8 +181,8 @@ const pendingDeleteMessage = computed(() =>
     : "",
 );
 
-async function load() {
-  loading.value = true;
+async function load(silent = false) {
+  if (!silent && !ready.value) loading.value = true;
   try {
     const [profileRes, sourceRes, settings] = await Promise.all([
       api.aggProfiles(),
@@ -196,7 +194,6 @@ async function load() {
     if (settings) {
       publicAggregationEnabled.value = settings.publicAggregationEnabled !== false;
       publicConvertEnabled.value = settings.publicConvertEnabled !== false;
-      shortLinkEnabled.value = settings.shortLinkEnabled !== false;
       publicBaseUrl.value = (settings.publicBaseUrl || settings.shortLinkPublicBaseUrl || "").trim();
       remoteConfigs.value = Array.isArray(settings.remoteConfigs) ? settings.remoteConfigs : [];
     }
@@ -230,23 +227,7 @@ function ruleDisplayLabel(url: string): string {
 }
 
 function quickProfileUrl(profile: AggProfileView): string {
-  if (!normalizedBaseUrl.value) return profile.link;
-  const ruleUrl = (profile.ruleConfigUrl || "").trim();
-  if (ruleUrl && publicConvertEnabled.value) {
-    const resolvedRuleUrl = ruleUrl.startsWith("/")
-      ? `${normalizedBaseUrl.value}${ruleUrl}`
-      : ruleUrl;
-    const sourceAggUrl = `${normalizedBaseUrl.value}${profile.link}?target=base64`;
-    const params: Array<[string, string]> = [
-      ["target", "auto"],
-      ["url", sourceAggUrl],
-      ["config", resolvedRuleUrl],
-      ["emoji", "true"],
-      ["new_name", "true"],
-    ];
-    return `${normalizedBaseUrl.value}/sub?${params.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join("&")}`;
-  }
-  return `${normalizedBaseUrl.value}${profile.link}`;
+  return normalizedBaseUrl.value ? `${normalizedBaseUrl.value}${profile.link}` : profile.link;
 }
 
 function linkedSources(profile: AggProfileView): AggSourceView[] {
@@ -610,7 +591,7 @@ onBeforeUnmount(() => {
             <div class="st-stat-cell">
               <p class="st-stat-label">{{ t("累计拉取") }}</p>
               <p class="st-stat-value">{{ summary.access }}</p>
-              <p class="st-stat-meta">{{ t("已放出 {count} 个有效地址", { count: summary.issuedLinks }) }}</p>
+              <p class="st-stat-meta">{{ t("全部聚合分组总计") }}</p>
             </div>
           </div>
         </section>
@@ -741,10 +722,9 @@ onBeforeUnmount(() => {
                   <h3 class="truncate font-display text-[0.98rem] font-semibold text-ink">{{ profile.name }}</h3>
                   <p class="text-[11.5px] text-ink-3">
                     {{
-                      t("{sources} 个订阅源 · 拉取 {count} 次 · 放出 {links} 个地址", {
+                      t("{sources} 个订阅源 · 拉取 {count} 次", {
                         sources: profile.sourceIds.length,
                         count: profile.accessCount,
-                        links: profile.issuedLinkCount,
                       })
                     }}
                   </p>
@@ -887,12 +867,10 @@ onBeforeUnmount(() => {
       :profile="exportDialog.profile"
       :public-base-url="publicBaseUrl"
       :public-convert-enabled="publicConvertEnabled"
-      :short-link-enabled="shortLinkEnabled"
       :remote-configs="remoteConfigs"
       @update:open="(val) => (exportDialog.open = val)"
       @notify="(msg, tone) => emit('notify', msg, tone)"
       @open-public-settings="(section) => emit('openPublicSettings', section)"
-      @short-link-created="load"
     />
 
     <AggProfileStatsDialog
@@ -901,7 +879,7 @@ onBeforeUnmount(() => {
       :public-base-url="publicBaseUrl"
       @update:open="(val) => (statsDialog.open = val)"
       @notify="(msg, tone) => emit('notify', msg, tone)"
-      @changed="load"
+      @changed="load(true)"
       @open-public-settings="(section) => emit('openPublicSettings', section)"
     />
 

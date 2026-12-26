@@ -591,6 +591,18 @@ impl NodeMaskService {
         self.store.get(token)
     }
 
+    pub fn put_ephemeral_callback(
+        &self,
+        body: Vec<u8>,
+        content_type: &str,
+    ) -> Result<String, String> {
+        self.store.create(body, content_type).map(|(token, _)| token)
+    }
+
+    pub fn remove_ephemeral_callback(&self, token: &str) {
+        self.store.remove_tokens(&[token.to_string()]);
+    }
+
     pub fn task_json(&self, id: u64) -> Option<serde_json::Value> {
         self.tracker.task_json(id)
     }
