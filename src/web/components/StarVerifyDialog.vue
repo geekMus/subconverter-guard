@@ -4,6 +4,8 @@ import type { StarSessionView } from "@shared/types";
 import { CheckCircle2, Copy, ExternalLink, Loader2, Network, RefreshCw, Star } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { api } from "../api";
+import { copyToClipboard } from "../clipboard";
+import { useCopyFeedback } from "../composables/useCopyFeedback";
 import { useStarStatus } from "../composables/useStarStatus";
 import UiButton from "./ui/UiButton.vue";
 
@@ -15,6 +17,7 @@ const emit = defineEmits<{
   verified: [];
   close: [];
   openNetwork: [];
+  notify: [msg: string, tone?: "ok" | "err"];
 }>();
 
 interface Flow {
@@ -32,9 +35,10 @@ const message = ref("");
 const flow = ref<Flow | null>(null);
 const pendingSession = ref<StarSessionView | null>(null);
 const checking = ref(false);
-const copied = ref(false);
+const CODE_COPY_KEY = "star-device-code";
+const { isCopied, markCopied } = useCopyFeedback();
+const copied = computed(() => isCopied(CODE_COPY_KEY));
 let timer: number | undefined;
-let copiedTimer: number | undefined;
 let polling = false;
 
 const link = computed(() => flow.value?.uri || "");
@@ -81,7 +85,6 @@ function handleVisibilityChange() {
 onBeforeUnmount(() => {
   document.removeEventListener("visibilitychange", handleVisibilityChange);
   stop();
-  if (copiedTimer !== undefined) window.clearTimeout(copiedTimer);
 });
 
 // 打开弹窗即开始请求设备码，不再需要额外的确认步骤。
@@ -182,14 +185,11 @@ async function copyCode() {
   const code = flow.value?.userCode;
   if (!code) return;
   try {
-    await navigator.clipboard.writeText(code);
-    copied.value = true;
-    if (copiedTimer !== undefined) window.clearTimeout(copiedTimer);
-    copiedTimer = window.setTimeout(() => {
-      copied.value = false;
-    }, 2000);
+    await copyToClipboard(code);
+    markCopied(CODE_COPY_KEY);
+    emit("notify", t("验证码已复制"), "ok");
   } catch {
-    // 复制失败时保留验证码供手动选择。
+    emit("notify", t("复制失败，请手动选择验证码"), "err");
   }
 }
 
@@ -249,7 +249,13 @@ function openRepo() {
     <template v-else-if="flow">
       <p class="st-star-eyebrow">{{ t("在 GitHub 输入下方验证码完成授权") }}</p>
 
-      <button type="button" class="st-star-code-card" :aria-label="t('复制验证码')" @click="copyCode">
+      <button
+        type="button"
+        class="st-star-code-card"
+        :class="{ 'is-copied': copied }"
+        :aria-label="copied ? t('验证码已复制') : t('复制验证码')"
+        @click="copyCode"
+      >
         <span class="st-star-code">{{ flow.userCode }}</span>
         <span class="st-star-code-hint" :class="{ 'is-copied': copied }">
           <CheckCircle2 v-if="copied" class="h-3.5 w-3.5" />
@@ -361,6 +367,13 @@ function openRepo() {
   box-shadow: 0 10px 28px -18px color-mix(in srgb, var(--st-accent, #38bdf8) 70%, transparent);
 }
 
+.st-star-code-card.is-copied {
+  border-color: color-mix(in srgb, var(--st-ok, #22c55e) 58%, transparent);
+  background:
+    radial-gradient(120% 120% at 50% 0%, color-mix(in srgb, var(--st-ok, #22c55e) 14%, transparent), transparent 70%),
+    color-mix(in srgb, var(--st-ok, #22c55e) 5%, transparent);
+}
+
 .st-star-code-card:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--st-accent, #38bdf8) 60%, transparent);
   outline-offset: 2px;
@@ -374,6 +387,8 @@ function openRepo() {
   line-height: 1.1;
   color: var(--st-text);
   text-indent: 0.22em;
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 .st-star-code-hint {

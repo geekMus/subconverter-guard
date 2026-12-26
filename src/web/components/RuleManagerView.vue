@@ -45,6 +45,7 @@ import {
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
+import { useCopyFeedback } from "../composables/useCopyFeedback";
 import { formatFullTime, formatTime } from "../format";
 import { POPUP_OFFSET } from "../popupOffset";
 import { planGroupRemoval, type GroupRemovalStrategy } from "../ruleGroups";
@@ -770,6 +771,9 @@ function locateRuleValue(ruleValue: string) {
   }
 }
 
+const INI_COPY_KEY = "rule-ini";
+const { isCopied, markCopied } = useCopyFeedback();
+
 async function copyRenderedIni() {
   if (!preview.value?.renderedIni) {
     await fetchPreview();
@@ -777,6 +781,7 @@ async function copyRenderedIni() {
   if (!preview.value?.renderedIni) return;
   try {
     await copyToClipboard(preview.value.renderedIni);
+    markCopied(INI_COPY_KEY);
     emit("notify", t("已复制 INI 内容"), "ok");
   } catch {
     emit("notify", t("复制失败，请手动复制"), "err");
@@ -2014,6 +2019,7 @@ onBeforeUnmount(() => {
           :validation-error="validationError"
           :preview="preview"
           :preview-loading="previewLoading"
+          :ini-copied="isCopied(INI_COPY_KEY)"
           :route-testing="routeTesting"
           :route-test-input="routeTestInput"
           :diff="diffSummary"

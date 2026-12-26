@@ -1042,6 +1042,7 @@ onBeforeUnmount(() => {
       @refresh="refreshVersionCheck"
       @open-star-settings="openStarSettings"
       @open-network="versionDialogOpen = false; selectTab('network')"
+      @notify="notify"
     />
 
     <UiDialog
@@ -1057,6 +1058,7 @@ onBeforeUnmount(() => {
         @verified="handleGlobalStarVerified"
         @close="globalStarVerifyOpen = false"
         @open-network="handleGlobalStarOpenNetwork"
+        @notify="notify"
       />
     </UiDialog>
 

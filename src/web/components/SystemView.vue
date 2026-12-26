@@ -30,7 +30,7 @@ const emit = defineEmits<{
   passwordChanged: [];
 }>()
 
-const { isCopied, markCopied } = useCopyFeedback();;
+const { isCopied, markCopied } = useCopyFeedback();
 const {
   starStatus,
   maskSubscriptionUrls,

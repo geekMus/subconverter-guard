@@ -29,6 +29,7 @@ const emit = defineEmits<{
   refresh: [];
   openStarSettings: [];
   openNetwork: [];
+  notify: [msg: string, tone?: "ok" | "err"];
 }>();
 
 const { starStatus, loadStarStatus } = useStarStatus();
@@ -253,6 +254,7 @@ watch(
       @verified="handleVerified"
       @close="verifyOpen = false"
       @open-network="handleOpenNetwork"
+      @notify="(msg, tone) => emit('notify', msg, tone)"
     />
   </UiDialog>
 </template>
