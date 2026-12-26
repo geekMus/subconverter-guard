@@ -2210,18 +2210,35 @@ fn node_traits(name: &str) -> Vec<&'static str> {
     hits
 }
 
-/// 按「地区 + 序号（+ 特性词）」重写节点名；序号按输出顺序补零，重名追加 -2/-3。
+/// 按「地区 + 地区内序号（+ 特性词）」重写节点名；同一地区的序号各自从 01 开始，重名追加 -2/-3。
 fn apply_auto_rename(entries: &mut [(Value, BuiltNodeMeta)], keep_traits: bool) {
-    let total = entries.len();
-    if total == 0 {
+    if entries.is_empty() {
         return;
     }
-    let width = total.to_string().len().max(2);
-    let mut used: std::collections::HashSet<String> = std::collections::HashSet::new();
-    for (index, (proxy, meta)) in entries.iter_mut().enumerate() {
+    let mut totals: HashMap<String, usize> = HashMap::new();
+    for (_, meta) in entries.iter() {
         let region = meta.region.trim();
         let region = if region.is_empty() { "节点" } else { region };
-        let mut base = format!("{region} {:0width$}", index + 1, width = width);
+        *totals.entry(region.to_string()).or_default() += 1;
+    }
+    let mut counters: HashMap<String, usize> = HashMap::new();
+    let mut used: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for (proxy, meta) in entries.iter_mut() {
+        let region = meta.region.trim();
+        let region = if region.is_empty() { "节点" } else { region };
+        let index = {
+            let counter = counters.entry(region.to_string()).or_insert(0);
+            *counter += 1;
+            *counter
+        };
+        let width = totals
+            .get(region)
+            .copied()
+            .unwrap_or(1)
+            .to_string()
+            .len()
+            .max(2);
+        let mut base = format!("{region} {index:0width$}");
         if keep_traits {
             let traits = node_traits(&meta.name);
             if !traits.is_empty() {
@@ -5505,6 +5522,8 @@ Connection: close
         let unique: std::collections::HashSet<&&str> = names.iter().collect();
         assert_eq!(unique.len(), names.len());
         assert!(names.iter().any(|name| name.contains("香港 01")));
+        assert!(names.iter().any(|name| name.contains("香港 02")));
+        assert!(names.iter().any(|name| name.contains("日本 01")));
         assert!(names.iter().any(|name| name.contains("家宽")));
         assert!(names.iter().any(|name| name.contains("专线") && name.contains("高速")));
         assert!(names.iter().all(|name| !name.contains("机场") && !name.contains("0.5x")));
