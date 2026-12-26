@@ -325,6 +325,9 @@ export const part28: Record<string, string> = {
   "按关联源合计": "Summed across linked sources",
   "请选择默认分流规则": "Select a routing rule",
   "选择分流规则": "Select a routing rule",
+  "选择或输入规则地址": "Select or enter a rule URL",
+  "拉取该分组链接时套用所选分流规则；与转换页共用同一份规则配置，可直接输入规则地址（http(s):// 或本站 /__sg/rules/ 路径）。":
+    "The selected routing rule is applied when this profile link is fetched; it shares the converter page rule configs, and a rule address (http(s):// or /__sg/rules/) can be typed directly.",
   "拉取该分组链接时套用所选分流规则；与转换页共用同一份规则配置，动态地区组由规则侧生成。":
     "The selected routing rule is applied when this profile link is fetched; it shares the converter page rule configs, and dynamic region groups come from the rule side.",
   "与转换页共用同一份规则配置；留空时直接输出聚合节点，选择后拉取该分组链接会套用对应分流与策略组。":

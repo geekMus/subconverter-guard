@@ -64,11 +64,9 @@ const togglingProfileIds = reactive(new Set<number>());
 const search = ref("");
 const statusFilter = ref("all");
 
-const CUSTOM_RULE_VALUE = "__custom__";
 
 const formOpen = ref(false);
 const editing = ref<AggProfileView | null>(null);
-const formRuleMode = ref("");
 const form = reactive({
   name: "",
   description: "",
@@ -408,26 +406,6 @@ async function refreshProfileSources(profile: AggProfileView) {
   }
 }
 
-function syncFormRuleMode(url: string) {
-  const trimmed = url.trim();
-  if (!trimmed) {
-    formRuleMode.value = "";
-    return;
-  }
-  formRuleMode.value = remoteConfigs.value.some((item) => item.url === trimmed)
-    ? trimmed
-    : CUSTOM_RULE_VALUE;
-}
-
-function onFormRuleModeChange(mode: string) {
-  formRuleMode.value = mode;
-  if (mode === "") {
-    form.ruleConfigUrl = "";
-  } else if (mode !== CUSTOM_RULE_VALUE) {
-    form.ruleConfigUrl = mode;
-  }
-}
-
 function openCreate() {
   editing.value = null;
   const fallbackRule =
@@ -445,7 +423,6 @@ function openCreate() {
     ruleConfigUrl: fallbackRule,
     enabled: true,
   });
-  syncFormRuleMode(fallbackRule);
   formError.value = "";
   formOpen.value = true;
 }
@@ -465,7 +442,6 @@ function openEdit(profile: AggProfileView) {
     ruleConfigUrl: profile.ruleConfigUrl || "",
     enabled: profile.enabled,
   });
-  syncFormRuleMode(profile.ruleConfigUrl || "");
   formError.value = "";
   formOpen.value = true;
 }
@@ -1063,16 +1039,18 @@ onMounted(() => {
             />
           </div>
           <div>
-            <label class="st-label">{{ t("默认分流规则（可选）") }}</label>
+            <label class="st-label st-label--required">{{ t("默认分流规则") }}</label>
             <el-select
-              :model-value="formRuleMode"
+              :model-value="form.ruleConfigUrl"
               class="st-rule-select"
               popper-class="st-rule-popper"
               fit-input-width
               filterable
-              :placeholder="t('选择分流规则')"
+              allow-create
+              default-first-option
+              :placeholder="t('选择或输入规则地址')"
               :aria-label="t('默认分流规则')"
-              @update:model-value="onFormRuleModeChange"
+              @update:model-value="(val: string | number | boolean) => (form.ruleConfigUrl = String(val ?? ''))"
             >
               <template #label="{ label, value }">
                 <span class="st-rule-selected">
@@ -1121,24 +1099,12 @@ onMounted(() => {
                   </span>
                 </el-option>
               </el-option-group>
-              <el-option :label="t('自定义规则链接')" :value="CUSTOM_RULE_VALUE" />
             </el-select>
             <p class="st-hint">
-              {{ t("拉取该分组链接时套用所选分流规则；与转换页共用同一份规则配置，动态地区组由规则侧生成。") }}
+              {{ t("拉取该分组链接时套用所选分流规则；与转换页共用同一份规则配置，可直接输入规则地址（http(s):// 或本站 /__sg/rules/ 路径）。") }}
             </p>
           </div>
         </div>
-        <div v-if="formRuleMode === CUSTOM_RULE_VALUE">
-          <label class="st-label">{{ t("自定义规则链接") }}</label>
-          <el-input
-            v-model="form.ruleConfigUrl"
-            class="mono"
-            :placeholder="t('输入自定义规则链接，如 https://example.com/rules.ini')"
-            spellcheck="false"
-          />
-          <p class="st-hint">{{ t("支持 http(s):// 规则链接或本站 /__sg/rules/ 路径；导出时仍可临时更换。") }}</p>
-        </div>
-
       </form>
       <template #footer>
         <UiButton variant="quiet" size="sm" :disabled="saving" @click="closeForm">{{ t("取消") }}</UiButton>
