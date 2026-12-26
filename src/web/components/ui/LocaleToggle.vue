@@ -214,7 +214,11 @@ onBeforeUnmount(() => {
   border: 1px solid var(--st-line, var(--pub-line));
   border-radius: 12px;
   background: var(--st-bg, var(--pub-card-bg));
-  box-shadow: 0 12px 28px -14px color-mix(in srgb, var(--st-ink) 28%, transparent);
+  box-shadow: var(--st-shadow-2, var(--pub-shadow, 0 8px 24px -10px rgba(15, 23, 42, 0.18)));
+}
+
+:global(html.dark) .st-locale-menu {
+  border-color: var(--st-line-2, var(--pub-line-strong));
 }
 
 .st-locale-option {

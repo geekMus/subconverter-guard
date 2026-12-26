@@ -351,27 +351,23 @@ function openRepo() {
   gap: 10px;
   width: 100%;
   padding: 22px 16px 16px;
-  border: 1px dashed color-mix(in srgb, var(--st-brand) 45%, transparent);
+  border: 1px dashed color-mix(in srgb, var(--st-brand) 40%, var(--st-line));
   border-radius: 14px;
-  background:
-    radial-gradient(120% 120% at 50% 0%, color-mix(in srgb, var(--st-brand) 14%, transparent), transparent 70%),
-    color-mix(in srgb, var(--st-ink) 4%, transparent);
+  background: var(--st-bg-soft);
   cursor: pointer;
-  transition: border-color 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
+  transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.18s ease;
   animation: st-star-pop 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .st-star-code-card:hover {
-  border-color: color-mix(in srgb, var(--st-brand) 70%, transparent);
+  border-color: var(--st-brand);
+  background: color-mix(in srgb, var(--st-brand-soft) 55%, var(--st-bg-soft));
   transform: translateY(-1px);
-  box-shadow: 0 10px 28px -18px color-mix(in srgb, var(--st-brand) 70%, transparent);
 }
 
 .st-star-code-card.is-copied {
-  border-color: color-mix(in srgb, var(--st-ok, #22c55e) 58%, transparent);
-  background:
-    radial-gradient(120% 120% at 50% 0%, color-mix(in srgb, var(--st-ok, #22c55e) 14%, transparent), transparent 70%),
-    color-mix(in srgb, var(--st-ok, #22c55e) 5%, transparent);
+  border-color: color-mix(in srgb, var(--st-ok, #22c55e) 55%, var(--st-line));
+  background: color-mix(in srgb, var(--st-ok-soft) 75%, var(--st-bg-soft));
 }
 
 .st-star-code-card:focus-visible {

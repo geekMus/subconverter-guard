@@ -628,9 +628,11 @@
   max-height: min(94dvh, 860px);
   border-color: var(--st-line);
   border-radius: 16px;
-  box-shadow:
-    0 24px 72px -24px rgba(0, 0, 0, 0.48),
-    var(--st-shadow-2);
+  box-shadow: var(--st-shadow-3);
+}
+
+.dark .st-el-dialog.el-dialog {
+  border-color: var(--st-line-2);
 }
 
 .st-el-dialog .st-dialog-head {

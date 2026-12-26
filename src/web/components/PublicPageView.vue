@@ -5506,9 +5506,7 @@ onMounted(() => {
   padding: 12px 14px;
   border: 1px solid var(--st-line);
   border-radius: 12px;
-  background:
-    radial-gradient(circle at 0% 0%, color-mix(in srgb, var(--st-brand-soft) 65%, transparent), transparent 58%),
-    var(--st-bg-soft);
+  background: var(--st-bg-soft);
 }
 .st-transfer-summary-main {
   display: flex;
@@ -5844,9 +5842,7 @@ onMounted(() => {
   padding: 12px 14px;
   border: 1px solid var(--st-line);
   border-radius: 12px;
-  background:
-    radial-gradient(circle at 0% 0%, color-mix(in srgb, var(--st-brand-soft) 60%, transparent), transparent 56%),
-    var(--st-bg-soft);
+  background: var(--st-bg-soft);
 }
 .st-import-summary-head {
   display: flex;
@@ -6231,9 +6227,7 @@ onMounted(() => {
   padding: 26px 16px;
   border: 1.5px dashed var(--st-line-2);
   border-radius: 14px;
-  background:
-    radial-gradient(circle at 50% 0%, color-mix(in srgb, var(--st-brand-soft) 48%, transparent), transparent 62%),
-    var(--st-bg-soft);
+  background: var(--st-bg-soft);
   text-align: center;
   cursor: pointer;
   transition:
@@ -6350,10 +6344,7 @@ onMounted(() => {
   padding: 14px 16px 12px;
   border: 1px solid color-mix(in srgb, var(--st-brand-line) 55%, var(--st-line));
   border-radius: 14px;
-  background:
-    radial-gradient(circle at 0% 0%, color-mix(in srgb, var(--st-brand-soft) 85%, transparent), transparent 56%),
-    radial-gradient(circle at 100% 100%, color-mix(in srgb, var(--st-teal-soft) 65%, transparent), transparent 52%),
-    var(--st-bg-soft);
+  background: var(--st-bg-soft);
 }
 .st-export-hero-main {
   display: flex;
