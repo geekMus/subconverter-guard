@@ -2839,6 +2839,15 @@ onBeforeUnmount(() => {
   justify-content: center;
 }
 
+.sg-rule-actions .sg-rule-more-btn.el-button {
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  flex: none;
+}
+
 .sg-rule-menu-item {
   display: inline-flex;
   align-items: center;
@@ -3113,9 +3122,12 @@ onBeforeUnmount(() => {
     flex: 1 1 auto;
   }
 
-  .sg-rule-more-btn {
+  .sg-rule-actions .sg-rule-more-btn.el-button {
     width: 36px;
+    min-width: 36px;
     height: 36px;
+    min-height: 36px;
+    padding: 0;
   }
 
   .sg-lib-tabs-row {
