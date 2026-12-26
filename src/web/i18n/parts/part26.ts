@@ -202,8 +202,8 @@ export const part26: Record<string, string> = {
     "Subscription URLs are masked by default (domains preserved). Verify your GitHub Star to disable masking and view full URLs.",
   "操作失败":
     "Action failed",
-  "订阅 ID 已脱敏，验证 Star 后可按 ID 筛选":
-    "Subscription ID is masked; verify Star to filter by full ID",
+  "订阅 ID 已脱敏，解锁后可按 ID 筛选":
+    "Subscription ID is masked; unlock to filter by ID",
   "解锁":
     "Unlock",
   "订阅地址与 ID 强制脱敏":

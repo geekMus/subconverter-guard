@@ -64,7 +64,7 @@ withDefaults(
   padding: 10px;
   border: 1px solid var(--st-zone-line, var(--st-line));
   border-radius: 10px;
-  background: color-mix(in srgb, var(--st-zone-soft, var(--st-soft)) 22%, var(--st-bg));
+  background: color-mix(in srgb, var(--st-zone-soft, var(--st-bg-soft)) 22%, var(--st-bg));
 }
 .st-socket-guide-flow {
   display: grid;

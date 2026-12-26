@@ -405,7 +405,7 @@
     border-radius: 999px;
     background: var(--st-brand-soft);
     color: var(--st-brand-text);
-    font-family: var(--st-font);
+    font-family: var(--st-font-body);
     font-size: 10.5px;
     font-weight: 600;
     line-height: 1;

@@ -3083,6 +3083,107 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn masked_blacklist_reason_and_write_guards() {
+        let mut cfg = ServerConfig::from_env();
+        cfg.host = "127.0.0.1".into();
+        cfg.port = 0;
+        cfg.admin_host = "127.0.0.1".into();
+        cfg.admin_port = 0;
+        cfg.admin_password = Some("mask-bl-secret".into());
+        cfg.db_path = ":memory:".into();
+        cfg.dev_frontend_url = None;
+        cfg.dev_public_url = None;
+        cfg.default_settings = RuntimeSettings {
+            rate_limit_enabled: false,
+            ..RuntimeSettings::default()
+        };
+        let state = AppState::new(cfg).unwrap();
+        let db = state.db.clone();
+        let secret_sub_id = "f400c54473c8beec7f01289f70307269";
+        let secret_url = "https://panel.example.com/api/v1/sub?token=secret987654";
+
+        // 预设一条带敏感订阅 ID 的 IP 黑名单备注与一条带内联 URL 的域名黑名单备注。
+        db.upsert_blacklist(
+            &crate::models::BlacklistInput {
+                rule_type: crate::models::BlacklistType::Ip,
+                pattern: "203.0.113.10".into(),
+                reason: Some(format!("来自订阅统计 {secret_sub_id}")),
+                enabled: Some(true),
+                expires_in_minutes: None,
+                expires_at: None,
+            },
+            "manual",
+        )
+        .unwrap();
+        db.upsert_blacklist(
+            &crate::models::BlacklistInput {
+                rule_type: crate::models::BlacklistType::Domain,
+                pattern: "bad.example.com".into(),
+                reason: Some(format!("备注 {secret_url}")),
+                enabled: Some(true),
+                expires_in_minutes: None,
+                expires_at: None,
+            },
+            "manual",
+        )
+        .unwrap();
+
+        let (_public, admin_base) = spawn_dual(state).await;
+        let client = Client::new();
+        let auth = |request: reqwest::RequestBuilder| {
+            request.header(header::AUTHORIZATION, "Bearer mask-bl-secret")
+        };
+
+        // 1. 脱敏态下 GET /api/admin/blacklist 应对 IP/域名规则的 reason 打码。
+        let rules: Vec<serde_json::Value> =
+            auth(client.get(format!("{admin_base}/api/admin/blacklist")))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+        let ip_rule = rules.iter().find(|r| r["pattern"] == "203.0.113.10").unwrap();
+        assert_eq!(ip_rule["reason"], "来自订阅统计 f4•••69");
+        let domain_rule = rules.iter().find(|r| r["pattern"] == "bad.example.com").unwrap();
+        let domain_reason = domain_rule["reason"].as_str().unwrap();
+        assert!(domain_reason.contains("panel.example.com"));
+        assert!(domain_reason.contains(crate::secure_store::MASK_BULLET));
+        assert!(!domain_reason.contains("secret987654"));
+
+        // 2. 脱敏态下新增含 ••• 的 url / sub_id 黑名单规则应返回 400。
+        let reject_url = auth(client.post(format!("{admin_base}/api/admin/blacklist")))
+            .json(&json!({ "type": "url", "pattern": "https://panel.example.com/sub?token=se•••54" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(reject_url.status(), StatusCode::BAD_REQUEST);
+        let reject_sub_id = auth(client.post(format!("{admin_base}/api/admin/blacklist")))
+            .json(&json!({ "type": "sub_id", "pattern": "f4•••69" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(reject_sub_id.status(), StatusCode::BAD_REQUEST);
+
+        // 3. 导入含脱敏 url / sub_id 条目的备份时跳过损坏条目，非脱敏条目正常导入。
+        let import_res = auth(client.post(format!("{admin_base}/api/admin/config/import")))
+            .json(&json!({
+                "blacklist": [
+                    { "type": "url", "pattern": "https://panel.example.com/sub?token=se•••54" },
+                    { "type": "sub_id", "pattern": "f4•••69" },
+                    { "type": "ip", "pattern": "203.0.113.99", "reason": "imported ok" }
+                ]
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(import_res.status(), StatusCode::OK);
+        let after_import = db.list_blacklist(None, true).unwrap();
+        assert!(after_import.iter().any(|r| r.pattern == "203.0.113.99"));
+        assert!(!after_import.iter().any(|r| r.pattern.contains(crate::secure_store::MASK_BULLET)));
+    }
+
+    #[tokio::test]
     async fn full_gateway_integration_flow() {
         // Spawn mock subconverter upstream
         let upstream_router = Router::new()

@@ -859,6 +859,7 @@ fn mask_blacklist_entry(entry: &mut crate::models::BlacklistEntry) {
         }
         _ => {}
     }
+    entry.reason = crate::secure_store::mask_blacklist_reason(&entry.reason);
 }
 
 fn mask_subscription_insight(item: &mut crate::models::SubscriptionInsight) {
@@ -1241,6 +1242,20 @@ pub async fn add_blacklist(
     }
     if let Some(msg) = validate_blacklist_pattern(input.rule_type, &input.pattern) {
         return err_response(StatusCode::BAD_REQUEST, msg);
+    }
+    if matches!(
+        input.rule_type,
+        crate::models::BlacklistType::Url | crate::models::BlacklistType::SubId
+    ) {
+        let trimmed = input.pattern.trim();
+        if crate::secure_store::is_masked_url(trimmed)
+            || trimmed == crate::secure_store::HIDDEN_URL
+        {
+            return err_response(
+                StatusCode::BAD_REQUEST,
+                "订阅地址或订阅 ID 已脱敏，请先解锁后再加入黑名单",
+            );
+        }
     }
     let masked = crate::star_gate::subscription_urls_masked(&state, &headers);
     match state.db.upsert_blacklist(&input, "manual") {
@@ -2618,6 +2633,18 @@ pub async fn import_config_handler(
                     StatusCode::BAD_REQUEST,
                     &format!("blacklist 条目无效：{msg}"),
                 );
+            }
+            if matches!(
+                input.rule_type,
+                crate::models::BlacklistType::Url | crate::models::BlacklistType::SubId
+            ) {
+                let trimmed = input.pattern.trim();
+                // 跳过未解锁状态下导出的脱敏黑名单条目，防止写回损坏规则。
+                if crate::secure_store::is_masked_url(trimmed)
+                    || trimmed == crate::secure_store::HIDDEN_URL
+                {
+                    continue;
+                }
             }
             entries.push(input);
         }

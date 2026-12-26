@@ -3,6 +3,7 @@ import { t } from "@shared/i18n";
 import type { AggSourceInput, AggSourceView } from "@shared/types";
 import {
   Clock,
+  Lock,
   Pencil,
   Plus,
   RefreshCw,
@@ -11,10 +12,7 @@ import {
 } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { api } from "../api";
-import { isMaskedUrl, URL_MASK_EVENT, STAR_STATUS_EVENT } from "../composables/useStarStatus";
-
-const HIDDEN_URL = "https://hidden.invalid/star-required";
-const editingUrlMasked = ref(false);
+import { isMaskedUrl, STAR_STATUS_EVENT, URL_MASK_EVENT, useStarStatus } from "../composables/useStarStatus";
 import { formatBytes, formatFullTime, formatTime } from "../format";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import EmptyState from "./ui/EmptyState.vue";
@@ -22,6 +20,14 @@ import UiButton from "./ui/UiButton.vue";
 import UiDialog from "./ui/UiDialog.vue";
 import UiPageLoading from "./ui/UiPageLoading.vue";
 import UiSwitch from "./ui/UiSwitch.vue";
+
+const HIDDEN_URL = "https://hidden.invalid/star-required";
+const editingUrlMasked = ref(false);
+const { unlockSubscriptionUrls } = useStarStatus();
+
+function unlockMaskedUrl() {
+  void unlockSubscriptionUrls((msg, tone) => emit("notify", msg, tone));
+}
 
 const emit = defineEmits<{
   notify: [msg: string, tone?: "ok" | "err"];
@@ -107,6 +113,17 @@ async function load() {
     const res = await api.aggSources();
     items.value = res.items;
     defaultRefreshMinutes.value = res.defaultRefreshIntervalMinutes || 360;
+    if (formOpen.value && editing.value && editingUrlMasked.value) {
+      const refreshed = res.items.find((row) => row.id === editing.value!.id);
+      if (refreshed) {
+        editing.value = refreshed;
+        const stillMasked = !refreshed.url || isMaskedUrl(refreshed.url) || refreshed.url === HIDDEN_URL;
+        if (!stillMasked && form.url.trim() === "") {
+          form.url = refreshed.url;
+          editingUrlMasked.value = false;
+        }
+      }
+    }
   } catch (err) {
     emit(
       "notify",
@@ -547,7 +564,21 @@ onBeforeUnmount(() => {
           <el-input v-model="form.name" maxlength="60" :placeholder="t('例如 机场 A（留空则使用域名）')" />
         </div>
         <div>
-          <label class="st-label" :class="{ 'st-label--required': !editingUrlMasked }">{{ t("订阅链接") }}</label>
+          <div class="mb-1 flex items-center justify-between gap-2">
+            <label class="st-label !mb-0" :class="{ 'st-label--required': !editingUrlMasked }">{{ t("订阅链接") }}</label>
+            <UiButton
+              v-if="editingUrlMasked"
+              variant="ghost"
+              size="sm"
+              class="h-6 px-2 text-[0.72rem]"
+              :title="t('解锁')"
+              :aria-label="t('解锁')"
+              @click="unlockMaskedUrl"
+            >
+              <Lock class="h-3 w-3" />
+              {{ t("解锁") }}
+            </UiButton>
+          </div>
           <el-input
             v-model="form.url"
             class="mono"

@@ -306,14 +306,14 @@ function openRepo() {
 .st-star-eyebrow {
   font-size: 13px;
   line-height: 1.5;
-  color: var(--st-muted);
+  color: var(--st-ink-3);
   text-align: center;
 }
 
 .st-star-network-tip {
   font-size: 12.5px;
   line-height: 1.5;
-  color: var(--st-muted);
+  color: var(--st-ink-3);
   text-align: center;
 }
 
@@ -324,22 +324,22 @@ function openRepo() {
   gap: 8px;
   padding: 14px 12px;
   border-radius: 12px;
-  border: 1px dashed var(--st-border);
-  background: color-mix(in srgb, var(--st-text) 3%, transparent);
+  border: 1px dashed var(--st-line);
+  background: color-mix(in srgb, var(--st-ink) 3%, transparent);
 }
 
 .st-star-pending-avatar {
   width: 44px;
   height: 44px;
   border-radius: 999px;
-  border: 1px solid var(--st-border);
+  border: 1px solid var(--st-line);
   object-fit: cover;
 }
 
 .st-star-pending-title {
   font-size: 14px;
   font-weight: 600;
-  color: var(--st-text);
+  color: var(--st-ink);
 }
 
 /* 验证码卡片：整块可点击复制，视觉上是弹窗的主体 */
@@ -351,20 +351,20 @@ function openRepo() {
   gap: 10px;
   width: 100%;
   padding: 22px 16px 16px;
-  border: 1px dashed color-mix(in srgb, var(--st-accent, #38bdf8) 45%, transparent);
+  border: 1px dashed color-mix(in srgb, var(--st-brand) 45%, transparent);
   border-radius: 14px;
   background:
-    radial-gradient(120% 120% at 50% 0%, color-mix(in srgb, var(--st-accent, #38bdf8) 14%, transparent), transparent 70%),
-    color-mix(in srgb, var(--st-text) 4%, transparent);
+    radial-gradient(120% 120% at 50% 0%, color-mix(in srgb, var(--st-brand) 14%, transparent), transparent 70%),
+    color-mix(in srgb, var(--st-ink) 4%, transparent);
   cursor: pointer;
   transition: border-color 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
   animation: st-star-pop 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .st-star-code-card:hover {
-  border-color: color-mix(in srgb, var(--st-accent, #38bdf8) 70%, transparent);
+  border-color: color-mix(in srgb, var(--st-brand) 70%, transparent);
   transform: translateY(-1px);
-  box-shadow: 0 10px 28px -18px color-mix(in srgb, var(--st-accent, #38bdf8) 70%, transparent);
+  box-shadow: 0 10px 28px -18px color-mix(in srgb, var(--st-brand) 70%, transparent);
 }
 
 .st-star-code-card.is-copied {
@@ -375,7 +375,7 @@ function openRepo() {
 }
 
 .st-star-code-card:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--st-accent, #38bdf8) 60%, transparent);
+  outline: 2px solid color-mix(in srgb, var(--st-brand) 60%, transparent);
   outline-offset: 2px;
 }
 
@@ -385,7 +385,7 @@ function openRepo() {
   font-weight: 600;
   letter-spacing: 0.22em;
   line-height: 1.1;
-  color: var(--st-text);
+  color: var(--st-ink);
   text-indent: 0.22em;
   -webkit-user-select: text;
   user-select: text;
@@ -396,7 +396,7 @@ function openRepo() {
   align-items: center;
   gap: 5px;
   font-size: 12px;
-  color: var(--st-muted);
+  color: var(--st-ink-3);
   transition: color 0.18s ease;
 }
 
@@ -425,7 +425,7 @@ function openRepo() {
   justify-content: center;
   gap: 6px;
   font-size: 12.5px;
-  color: var(--st-muted);
+  color: var(--st-ink-3);
   min-height: 18px;
   text-align: center;
 }
@@ -437,7 +437,7 @@ function openRepo() {
   gap: 8px;
   padding: 26px 0;
   font-size: 13px;
-  color: var(--st-muted);
+  color: var(--st-ink-3);
 }
 
 @keyframes st-star-in {

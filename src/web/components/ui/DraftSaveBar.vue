@@ -346,7 +346,7 @@ onBeforeUnmount(() => {
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   color: var(--st-ink);
-  font-family: var(--st-font);
+  font-family: var(--st-font-body);
   font-size: 12.5px;
   font-weight: 600;
   line-height: 1;

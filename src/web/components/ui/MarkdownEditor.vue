@@ -103,8 +103,8 @@ const value = computed({
   --md-color: var(--st-ink-2);
   --md-hover-color: var(--st-ink);
   --md-bk-color: var(--st-bg);
-  --md-bk-color-outstand: var(--st-soft);
-  --md-bk-hover-color: var(--st-soft);
+  --md-bk-color-outstand: var(--st-bg-soft);
+  --md-bk-hover-color: var(--st-bg-soft);
   --md-border-color: var(--st-line);
   --md-border-hover-color: var(--st-brand);
   --md-border-active-color: var(--st-brand);
@@ -117,7 +117,7 @@ const value = computed({
 }
 
 .st-md-editor :deep(.md-editor-toolbar-wrapper) {
-  background: var(--st-soft);
+  background: var(--st-bg-soft);
   border-bottom: 1px solid var(--st-line);
 }
 
@@ -136,7 +136,7 @@ const value = computed({
 }
 
 .st-md-editor :deep(.cm-editor) {
-  font-family: var(--st-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-family: var(--st-font-mono);
   font-size: 12.5px;
   background: transparent;
 }

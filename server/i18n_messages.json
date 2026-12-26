@@ -3634,5 +3634,13 @@
   {
     "zh": "关闭订阅地址脱敏需要先完成 GitHub Star 验证",
     "en": "GitHub star verification is required before disabling subscription URL masking"
+  },
+  {
+    "zh": "订阅地址或订阅 ID 已脱敏，请先解锁后再加入黑名单",
+    "en": "Subscription URL or ID is masked; unlock before adding it to the blacklist"
+  },
+  {
+    "zh": "来自订阅统计",
+    "en": "From subscription insights"
   }
 ]

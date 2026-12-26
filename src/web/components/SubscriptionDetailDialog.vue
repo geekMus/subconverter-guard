@@ -568,6 +568,7 @@ function onClosed() {
             <div class="mono break-all text-[11px] leading-relaxed text-ink">{{ u }}</div>
             <div class="mt-1.5 flex flex-wrap items-center gap-1">
               <UiButton
+                v-if="!isMaskedUrl(u)"
                 @click="copyText(u, `detail-url:${u}`)"
                 variant="ghost"
                 size="sm"

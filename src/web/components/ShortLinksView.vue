@@ -8,6 +8,7 @@ import {
   Copy,
   Eye,
   Link2,
+  Lock,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -19,7 +20,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
 import { useCopyFeedback } from "../composables/useCopyFeedback";
-import { URL_MASK_EVENT, STAR_STATUS_EVENT } from "../composables/useStarStatus";
+import { isMaskedUrl, STAR_STATUS_EVENT, URL_MASK_EVENT, useStarStatus } from "../composables/useStarStatus";
 import { formatFullTime, formatTime } from "../format";
 import { DEFAULT_SETTINGS } from "../settingsDefaults";
 import { useTableColumns } from "../tableColumns";
@@ -43,6 +44,11 @@ const emit = defineEmits<{
 }>();
 
 const { isCopied, markCopied } = useCopyFeedback();
+const { unlockSubscriptionUrls } = useStarStatus();
+
+function unlockMaskedUrls() {
+  void unlockSubscriptionUrls((msg, tone) => emit("notify", msg, tone));
+}
 
 function shortCopyKey(link: ShortLinkRecord): string {
   return `short-link:${link.id}:short`;
@@ -275,6 +281,10 @@ async function load() {
       return;
     }
     items.value = result.items;
+    if (selected.value) {
+      const matched = result.items.find((item) => item.id === selected.value!.id);
+      if (matched) selected.value = matched;
+    }
     total.value = result.total;
     page.value = result.page;
     pageSize.value = result.pageSize;
@@ -888,6 +898,7 @@ onBeforeUnmount(() => {
             <div class="flex items-start gap-2 rounded-field border border-line bg-soft px-3 py-2">
               <code class="mono min-w-0 flex-1 break-all text-[12px] leading-relaxed text-ink">{{ targetUrlOf(selected) }}</code>
               <UiButton
+                v-if="!isMaskedUrl(selected.targetPath)"
                 variant="ghost"
                 size="sm"
                 class="st-copy-compact shrink-0"
@@ -899,6 +910,18 @@ onBeforeUnmount(() => {
                 <Check v-if="isCopied(targetCopyKey(selected))" class="h-3.5 w-3.5" />
                 <Copy v-else class="h-3.5 w-3.5" />
                 {{ isCopied(targetCopyKey(selected)) ? t("已复制") : t("复制") }}
+              </UiButton>
+              <UiButton
+                v-else
+                variant="ghost"
+                size="sm"
+                class="st-copy-compact shrink-0"
+                :title="t('解锁')"
+                :aria-label="t('解锁')"
+                @click="unlockMaskedUrls"
+              >
+                <Lock class="h-3.5 w-3.5" />
+                {{ t("解锁") }}
               </UiButton>
             </div>
             <p class="st-hint">

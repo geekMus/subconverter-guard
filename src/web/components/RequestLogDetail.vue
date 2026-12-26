@@ -214,6 +214,7 @@ async function copyText(text: string, label = "", key = "") {
           <div class="log-code-box log-code-box--primary log-code-box--action">
             <code class="log-url-code">{{ requestUrlOf(log) }}</code>
             <button
+              v-if="!isMaskedUrl(requestUrlOf(log))"
               type="button"
               class="log-copy-btn"
               :class="{ 'is-copied': isCopied('request-url') }"
@@ -225,6 +226,17 @@ async function copyText(text: string, label = "", key = "") {
               <Copy v-else class="h-3.5 w-3.5" />
               {{ isCopied("request-url") ? t("已复制") : t("复制") }}
             </button>
+            <button
+              v-else
+              type="button"
+              class="log-copy-btn"
+              :title="t('解锁')"
+              :aria-label="t('解锁')"
+              @click="unlockMasked"
+            >
+              <Lock class="h-3.5 w-3.5" />
+              {{ t("解锁") }}
+            </button>
           </div>
         </div>
 
@@ -233,6 +245,7 @@ async function copyText(text: string, label = "", key = "") {
           <div v-if="log.resolvedUrl" class="log-code-box log-code-box--action">
             <code class="log-url-code">{{ log.resolvedUrl }}</code>
             <button
+              v-if="!isMaskedUrl(log.resolvedUrl)"
               type="button"
               class="log-copy-btn"
               :class="{ 'is-copied': isCopied('resolved-url') }"
@@ -243,6 +256,17 @@ async function copyText(text: string, label = "", key = "") {
               <Check v-if="isCopied('resolved-url')" class="h-3.5 w-3.5" />
               <Copy v-else class="h-3.5 w-3.5" />
               {{ isCopied("resolved-url") ? t("已复制") : t("复制") }}
+            </button>
+            <button
+              v-else
+              type="button"
+              class="log-copy-btn"
+              :title="t('解锁')"
+              :aria-label="t('解锁')"
+              @click="unlockMasked"
+            >
+              <Lock class="h-3.5 w-3.5" />
+              {{ t("解锁") }}
             </button>
           </div>
           <p v-else class="log-inline-empty">{{ t("未记录") }}</p>
@@ -288,6 +312,7 @@ async function copyText(text: string, label = "", key = "") {
           <span class="log-list-main mono">{{ id }}</span>
           <div class="log-row-actions">
             <button
+              v-if="!isMaskedUrl(id)"
               type="button"
               class="log-text-btn"
               :class="{ 'is-copied': isCopied(subIdCopyKey(id)) }"
@@ -340,6 +365,7 @@ async function copyText(text: string, label = "", key = "") {
           <code class="log-url-code">{{ u }}</code>
           <div class="log-row-actions">
             <button
+              v-if="!isMaskedUrl(u)"
               type="button"
               class="log-text-btn"
               :class="{ 'is-copied': isCopied(subUrlCopyKey(u)) }"
@@ -409,6 +435,7 @@ async function copyText(text: string, label = "", key = "") {
       <div class="log-card log-code-card log-code-box--action">
         <code class="log-url-code">{{ log.configUrl }}</code>
         <button
+          v-if="!isMaskedUrl(log.configUrl)"
           type="button"
           class="log-copy-btn"
           :class="{ 'is-copied': isCopied('config-url') }"
@@ -419,6 +446,17 @@ async function copyText(text: string, label = "", key = "") {
           <Check v-if="isCopied('config-url')" class="h-3.5 w-3.5" />
           <Copy v-else class="h-3.5 w-3.5" />
           {{ isCopied("config-url") ? t("已复制") : t("复制") }}
+        </button>
+        <button
+          v-else
+          type="button"
+          class="log-copy-btn"
+          :title="t('解锁')"
+          :aria-label="t('解锁')"
+          @click="unlockMasked"
+        >
+          <Lock class="h-3.5 w-3.5" />
+          {{ t("解锁") }}
         </button>
       </div>
     </section>
@@ -683,7 +721,7 @@ async function copyText(text: string, label = "", key = "") {
   border-radius: 5px;
   background: color-mix(in srgb, var(--st-danger-soft) 76%, var(--st-bg));
   color: var(--st-danger);
-  font-family: var(--st-font-sans, inherit);
+  font-family: var(--st-font-body);
   font-size: 10.5px;
   font-weight: 600;
   line-height: 1.5;

@@ -661,7 +661,7 @@ function maskedValue(item: NodeMaskTaskDetail): string {
   border-bottom: 1px solid var(--st-line);
   background: var(--st-bg-soft);
   color: var(--st-ink-2);
-  font-family: var(--st-font-sans, inherit);
+  font-family: var(--st-font-body);
   font-size: 10.5px;
   font-weight: 650;
 }
@@ -715,7 +715,7 @@ function maskedValue(item: NodeMaskTaskDetail): string {
   border-radius: 999px;
   background: color-mix(in srgb, var(--tsoft) 68%, var(--st-bg));
   color: var(--tcolor);
-  font-family: var(--st-font-sans, inherit);
+  font-family: var(--st-font-body);
   font-size: 10.5px;
   font-weight: 650;
   line-height: 1.5;
@@ -787,14 +787,14 @@ function maskedValue(item: NodeMaskTaskDetail): string {
 }
 .nm-diff-pane-heading strong {
   color: var(--st-ink);
-  font-family: var(--st-font-sans, inherit);
+  font-family: var(--st-font-body);
   font-size: 10.5px;
   font-weight: 650;
   line-height: 1.35;
 }
 .nm-diff-pane-heading span {
   color: var(--st-ink-3);
-  font-family: var(--st-font-sans, inherit);
+  font-family: var(--st-font-body);
   font-size: 9.5px;
   line-height: 1.35;
 }
@@ -826,7 +826,7 @@ function maskedValue(item: NodeMaskTaskDetail): string {
   gap: 3px 8px;
   padding-left: 24px;
   color: var(--st-ink-3);
-  font-family: var(--st-font-sans, inherit);
+  font-family: var(--st-font-body);
   font-size: 9.5px;
   line-height: 1.45;
 }
@@ -899,7 +899,7 @@ function maskedValue(item: NodeMaskTaskDetail): string {
   gap: 4px 8px;
   min-width: 0;
   padding-top: 1px;
-  font-family: var(--st-font-sans, inherit);
+  font-family: var(--st-font-body);
   font-size: 10.5px;
   line-height: 1.5;
 }
@@ -945,7 +945,7 @@ function maskedValue(item: NodeMaskTaskDetail): string {
 .nm-diff-empty {
   padding: 18px 12px;
   color: var(--st-ink-3);
-  font-family: var(--st-font-sans, inherit);
+  font-family: var(--st-font-body);
   font-size: 12px;
   text-align: center;
 }

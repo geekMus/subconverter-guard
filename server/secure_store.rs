@@ -52,6 +52,130 @@ pub fn is_masked_url(value: &str) -> bool {
     value.contains(MASK_BULLET)
 }
 
+fn is_plain_domain(token: &str) -> bool {
+    if !token.contains('.')
+        || token.contains('/')
+        || token.contains('?')
+        || token.contains('#')
+        || token.contains('@')
+        || token.contains('_')
+    {
+        return false;
+    }
+    token.split('.').all(|label| {
+        !label.is_empty()
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    })
+}
+
+fn mask_reason_token(token: &str) -> String {
+    if token.is_empty() || is_masked_url(token) {
+        return token.to_string();
+    }
+    if token.starts_with("http://") || token.starts_with("https://") || token.starts_with('/') {
+        return mask_url(token);
+    }
+    if is_plain_domain(token) {
+        return token.to_string();
+    }
+    mask_sub_id(token)
+}
+
+fn mask_inline_urls(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while !rest.is_empty() {
+        let next_http = rest.find("http://");
+        let next_https = rest.find("https://");
+        let start = match (next_http, next_https) {
+            (Some(a), Some(b)) => a.min(b),
+            (Some(a), None) => a,
+            (None, Some(b)) => b,
+            (None, None) => {
+                out.push_str(rest);
+                break;
+            }
+        };
+        out.push_str(&rest[..start]);
+        let url_part = &rest[start..];
+        let raw_end = url_part
+            .find(|ch: char| ch.is_whitespace())
+            .unwrap_or(url_part.len());
+        let candidate = &url_part[..raw_end];
+        let trimmed = candidate.trim_end_matches([')', '）', '」', '】', '，', '、', '。', ',', ';', '"', '\'']);
+        let trailing = &candidate[trimmed.len()..];
+        if is_masked_url(trimmed) {
+            out.push_str(trimmed);
+        } else {
+            out.push_str(&mask_url(trimmed));
+        }
+        out.push_str(trailing);
+        rest = &url_part[raw_end..];
+    }
+    out
+}
+
+fn mask_insight_reason_prefix(text: &str) -> String {
+    const ZH_PREFIX: &str = "来自订阅统计";
+    const EN_PREFIX: &str = "From subscription insights";
+
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while !rest.is_empty() {
+        let zh_pos = rest.find(ZH_PREFIX).map(|idx| (idx, ZH_PREFIX.len()));
+        let en_pos = rest
+            .char_indices()
+            .find(|(idx, _)| {
+                let slice = &rest[*idx..];
+                slice.len() >= EN_PREFIX.len()
+                    && slice.is_char_boundary(EN_PREFIX.len())
+                    && slice[..EN_PREFIX.len()].eq_ignore_ascii_case(EN_PREFIX)
+            })
+            .map(|(idx, _)| (idx, EN_PREFIX.len()));
+        let found = match (zh_pos, en_pos) {
+            (Some(a), Some(b)) => Some(if a.0 <= b.0 { a } else { b }),
+            (Some(a), None) => Some(a),
+            (None, Some(b)) => Some(b),
+            (None, None) => None,
+        };
+        let Some((pos, prefix_len)) = found else {
+            out.push_str(rest);
+            break;
+        };
+        out.push_str(&rest[..pos + prefix_len]);
+        let after_prefix = &rest[pos + prefix_len..];
+        let ws_end = after_prefix
+            .find(|ch: char| !ch.is_whitespace())
+            .unwrap_or(after_prefix.len());
+        if ws_end == 0 {
+            rest = after_prefix;
+            continue;
+        }
+        out.push_str(&after_prefix[..ws_end]);
+        let token_start = &after_prefix[ws_end..];
+        let token_end = token_start
+            .find(|ch: char| ch.is_whitespace())
+            .unwrap_or(token_start.len());
+        let token = &token_start[..token_end];
+        out.push_str(&mask_reason_token(token));
+        rest = &token_start[token_end..];
+    }
+    out
+}
+
+/// 打码黑名单备注中的订阅 ID 与内联订阅 URL（保留前缀与纯域名）。
+pub fn mask_blacklist_reason(reason: &str) -> String {
+    if reason.is_empty() {
+        return String::new();
+    }
+    let with_insight_masked = mask_insight_reason_prefix(reason);
+    mask_inline_urls(&with_insight_masked)
+}
+
 /// 按字符长度脱敏单个敏感值（token、路径 ID 等）。
 pub fn mask_secret_value(raw: &str) -> String {
     let trimmed = raw.trim();
@@ -630,5 +754,37 @@ mod tests {
             mask_subscription_key("addr:panel.example.com"),
             "addr:panel.example.com"
         );
+    }
+
+    #[test]
+    fn masks_blacklist_reason_preserving_prefix_and_domain() {
+        assert_eq!(
+            mask_blacklist_reason("来自订阅统计 f400c54473c8beec7f01289f70307269"),
+            "来自订阅统计 f4•••69"
+        );
+        assert_eq!(
+            mask_blacklist_reason("From subscription insights f400c54473c8beec7f01289f70307269"),
+            "From subscription insights f4•••69"
+        );
+        assert_eq!(
+            mask_blacklist_reason("from subscription insights f400c54473c8beec7f01289f70307269"),
+            "from subscription insights f4•••69"
+        );
+        let url_reason =
+            mask_blacklist_reason("来自订阅统计 https://panel.example.com/sub?token=secret1234");
+        assert!(url_reason.starts_with("来自订阅统计 https://panel.example.com/"));
+        assert!(url_reason.contains("token=se•••34"));
+        assert!(!url_reason.contains("secret1234"));
+        assert_eq!(
+            mask_blacklist_reason("来自订阅统计 sub.example.com"),
+            "来自订阅统计 sub.example.com"
+        );
+        let inline_reason =
+            mask_blacklist_reason("人工备注（https://panel.example.com/api/v1/sub?token=abcd9876）");
+        assert!(inline_reason.contains("panel.example.com"));
+        assert!(inline_reason.contains("token=ab•••76"));
+        assert!(inline_reason.ends_with('）'));
+        assert!(!inline_reason.contains("abcd9876"));
+        assert_eq!(mask_blacklist_reason("来自日志 #12"), "来自日志 #12");
     }
 }

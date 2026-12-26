@@ -4646,7 +4646,7 @@ onMounted(() => {
   border-radius: 8px;
   background: transparent;
   color: var(--st-ink-2);
-  font-family: var(--st-font);
+  font-family: var(--st-font-body);
   font-size: 12px;
   font-weight: 500;
   line-height: 1.35;

@@ -379,7 +379,7 @@ const rankingGroups = computed(() => {
             <el-button
               text
               class="st-rank-main"
-              :title="group.key === 'subids' && isMaskedUrl(item.value) ? t('订阅 ID 已脱敏，验证 Star 后可按 ID 筛选') : t('查看 {value} 的请求日志', { value: item.value })"
+              :title="group.key === 'subids' && isMaskedUrl(item.value) ? t('订阅 ID 已脱敏，解锁后可按 ID 筛选') : t('查看 {value} 的请求日志', { value: item.value })"
               @click="handleRankClick(group, item.value)"
             >
               <span class="st-rank-index mono">{{ String(idx + 1).padStart(2, "0") }}</span>

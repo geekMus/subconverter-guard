@@ -307,7 +307,7 @@ watch(
   background: none;
   padding: 0;
   font-size: 12px;
-  color: var(--st-accent, var(--st-brand-text));
+  color: var(--st-brand-text);
   cursor: pointer;
   text-decoration: underline;
   text-underline-offset: 2px;

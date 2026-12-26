@@ -105,7 +105,7 @@ const html = computed(() => renderMarkdown(props.content));
   padding: 1px 4px;
   border-radius: 4px;
   background: var(--md-code-bg);
-  font-family: var(--st-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-family: var(--st-font-mono);
   font-size: 0.92em;
 }
 

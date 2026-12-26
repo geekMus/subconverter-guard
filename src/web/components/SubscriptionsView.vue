@@ -724,6 +724,7 @@ onBeforeUnmount(() => {
           <div class="mono break-all text-[11px] leading-relaxed text-ink">{{ u }}</div>
           <div class="mt-2 flex flex-wrap items-center gap-1">
             <UiButton
+              v-if="!isMaskedUrl(u)"
               @click="copyText(u, `url:${u}`)"
               variant="ghost"
               size="sm"

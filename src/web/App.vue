@@ -431,6 +431,13 @@ function handleGlobalStarVerifyOpenChange(open: boolean) {
 }
 
 async function handleGlobalStarVerified() {
+  const current = starStatus.value?.session;
+  if (current && (current.starred || current.ownerExempt)) {
+    const cb = consumeAfterVerifyCallback();
+    if (cb) cb();
+    void loadStarStatus();
+    return;
+  }
   await loadStarStatus();
   const session = starStatus.value?.session;
   if (session && (session.starred || session.ownerExempt)) {
@@ -691,6 +698,7 @@ function resetSubscriptionDetail() {
 
 function handleConfigImported() {
   refreshOverview();
+  void loadStarStatus();
 }
 
 onMounted(() => {
@@ -1056,7 +1064,7 @@ onBeforeUnmount(() => {
         v-if="globalStarVerifyOpen"
         :repo="starStatus?.repo || 'geekMus/subgate'"
         @verified="handleGlobalStarVerified"
-        @close="globalStarVerifyOpen = false"
+        @close="handleGlobalStarVerifyOpenChange(false)"
         @open-network="handleGlobalStarOpenNetwork"
         @notify="notify"
       />
