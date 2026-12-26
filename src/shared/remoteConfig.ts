@@ -95,8 +95,13 @@ export function internalRuleId(url: string): string | null {
   const origin = `https://${INTERNAL_RULE_HOST}`;
   const withoutOrigin = raw.startsWith(origin) ? raw.slice(origin.length) : raw;
   const path = withoutOrigin.split(/[?#]/)[0] ?? "";
-  const match = /^\/__sg\/rules\/([A-Za-z0-9._-]+)\.ini$/.exec(path);
+  const match = /^\/(?:__sg\/)?rules\/([A-Za-z0-9._-]+)\.ini$/.exec(path);
   return match ? match[1]! : null;
+}
+
+/// 内部规则引用（相对路由或哨兵域名）无需按 http(s) 地址校验。
+export function isInternalRuleUrl(url: string): boolean {
+  return internalRuleId(url) !== null;
 }
 
 /// 展示用地址：把内部规则的 config/url 参数替换成 rule:<id>，避免暴露哨兵域名。

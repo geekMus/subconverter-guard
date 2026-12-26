@@ -567,6 +567,7 @@ pub fn normalize_remote_configs(
             ));
         }
         let valid_url = url.starts_with(crate::builtin_rules::BUILTIN_RULE_ROUTE_PREFIX)
+            || url.starts_with("/rules/")
             || url::Url::parse(url).is_ok_and(|parsed| {
                 matches!(parsed.scheme(), "http" | "https") && parsed.host_str().is_some()
             });

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { isCustomProtocolUrl, watchClientImportFallback } from "@shared/clientImport";
 import { t } from "@shared/i18n";
+import { isInternalRuleUrl } from "@shared/remoteConfig";
 import type { AggOutputFormat, AggProfileView, RemoteConfigItem } from "@shared/types";
 import {
   Check,
@@ -88,6 +89,7 @@ const ruleError = computed(() => {
   const raw = selectedRule.value.trim();
   if (!raw) return t("请选择分流规则");
   if (/\s/.test(raw)) return t("规则链接不能包含空白字符");
+  if (isInternalRuleUrl(raw)) return "";
   if (
     raw.startsWith("http://") ||
     raw.startsWith("https://") ||

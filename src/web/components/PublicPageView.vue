@@ -700,7 +700,9 @@ function remoteItemError(item: RemoteConfigItem): string {
   if (!url) return t("请填写规则地址");
   if (url.length > 1024) return t("规则地址不能超过 1024 个字符");
   if (/\s/.test(url)) return t("规则地址中不能包含空格");
-  if (!isValidHttpUrl(url)) return t("规则地址需为有效的 http(s) 链接");
+  if (!internalRuleId(url) && !isValidHttpUrl(url)) {
+    return t("规则地址需为有效的 http(s) 链接");
+  }
   const tags = item.tags ?? [];
   if (tags.length > REMOTE_CONFIG_MAX_TAGS) {
     return t("标签最多 {count} 个", { count: REMOTE_CONFIG_MAX_TAGS });
