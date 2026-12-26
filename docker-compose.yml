@@ -9,6 +9,12 @@ services:
     ports:
       - "${PUBLIC_BIND:-0.0.0.0}:${PORT:-27100}:${PORT:-27100}"
       - "127.0.0.1:${ADMIN_PORT:-27101}:${ADMIN_PORT:-27101}"
+    # 宿主机运行 OpenClash / mihomo 等并开启 Fake-IP 时，容器会继承宿主机 DNS 并拿到
+    # 198.18.x 合成地址；若容器流量未接入代理网络，规则检验与订阅抓取会失败。
+    # 无需修改 OpenClash，取消注释并为容器指定真实 DNS 即可（详见 docs/DEPLOY.md）。
+    # dns:
+    #   - 223.5.5.5
+    #   - 119.29.29.29
     environment:
       HOST: 0.0.0.0
       TZ: ${TZ:-Asia/Shanghai}

@@ -211,6 +211,20 @@
   padding: 20px 22px;
 }
 
+.ri-panel--entries {
+  border-color: color-mix(in srgb, var(--ri-amber) 24%, var(--ri-line));
+  background:
+    radial-gradient(ellipse 680px 420px at 0% 0%, color-mix(in srgb, var(--ri-amber) 6%, var(--ri-bg)), transparent 72%),
+    var(--ri-bg);
+}
+
+.ri-panel--groups {
+  border-color: color-mix(in srgb, var(--ri-ok) 26%, var(--ri-line));
+  background:
+    radial-gradient(ellipse 680px 420px at 0% 0%, color-mix(in srgb, var(--ri-ok) 7%, var(--ri-bg)), transparent 72%),
+    var(--ri-bg);
+}
+
 .ri-card-head,
 .ri-panel-head {
   display: flex;
@@ -1156,6 +1170,7 @@
 .ri-analysis-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
   gap: 11px;
 }
 
@@ -1168,6 +1183,17 @@
   border: 1px solid var(--ri-line);
   border-radius: 14px;
   background: var(--ri-bg-soft);
+}
+
+.ri-analysis-card[class*="ri-tone--"] {
+  border-color: color-mix(in srgb, var(--tone-color, var(--ri-brand)) 26%, var(--ri-line));
+  background:
+    linear-gradient(160deg, var(--tone-soft, var(--ri-brand-soft)), transparent 58%),
+    var(--ri-bg-soft);
+}
+
+.ri-analysis-card[class*="ri-tone--"] .ri-analysis-title {
+  color: var(--tone-color, var(--ri-ink));
 }
 
 .ri-analysis-card--wide {
@@ -1322,8 +1348,21 @@
   min-width: 0;
   padding: 9px 11px;
   border: 1px solid var(--ri-line);
+  border-left: 3px solid var(--ri-line);
   border-radius: 11px;
   background: var(--ri-bg-soft);
+}
+
+.ri-entry-item[data-role="proxy"] {
+  border-left-color: var(--ri-brand);
+}
+
+.ri-entry-item[data-role="direct"] {
+  border-left-color: var(--ri-ok);
+}
+
+.ri-entry-item[data-role="reject"] {
+  border-left-color: var(--ri-danger);
 }
 
 .ri-entry-head {
@@ -1354,9 +1393,10 @@
   gap: 6px;
   min-width: 0;
   padding: 10px 11px;
-  border: 1px solid var(--ri-line);
+  border: 1px solid color-mix(in srgb, var(--ri-ok) 20%, var(--ri-line));
+  border-left: 3px solid color-mix(in srgb, var(--ri-ok) 52%, var(--ri-line));
   border-radius: 12px;
-  background: var(--ri-bg-soft);
+  background: color-mix(in srgb, var(--ri-ok) 5%, var(--ri-bg-soft));
 }
 
 .ri-group-head {

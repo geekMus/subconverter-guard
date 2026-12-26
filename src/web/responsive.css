@@ -1013,6 +1013,24 @@
     order: -1;
     grid-column: 1 / -1;
   }
+  .st-conv-top-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    gap: 6px;
+  }
+  .st-conv-top-actions .el-button.st-btn {
+    width: 100%;
+    margin: 0;
+    padding: 0 8px;
+  }
+  .st-conv-top-actions .el-button.st-btn:last-child,
+  .st-conv-top-actions .st-conv-auto-update {
+    grid-column: 1 / -1;
+  }
+  .st-conv-top-actions .el-button.st-btn:last-child {
+    order: -1;
+  }
 
   .st-settings-head-actions {
     width: 100%;
@@ -1076,14 +1094,6 @@
     color: var(--st-brand-text);
   }
 
-  .st-conv-instances-head .st-conv-header-actions {
-    width: 100%;
-    gap: 6px;
-  }
-  .st-conv-header-actions .el-button.st-btn {
-    flex: 1 1 auto;
-    padding: 0 10px;
-  }
   .st-conv-schedule {
     gap: 8px 12px;
   }

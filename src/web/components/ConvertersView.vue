@@ -277,6 +277,12 @@ let tasksInitialized = false;
 
 const activeTaskList = computed(() => taskCenter.tasks.filter((task) => isConverterTaskActive(task)));
 const primaryActiveTask = computed(() => activeTaskList.value[0] ?? null);
+const runningInstances = computed(
+  () => instances.value.filter((inst) => inst.status === "running").length,
+);
+const autoUpdateInstances = computed(
+  () => instances.value.filter((inst) => inst.autoUpdate).length,
+);
 
 function activeTaskFor(instanceId: number | null | undefined): ConverterTaskSummary | null {
   if (instanceId == null) return null;
@@ -1007,6 +1013,67 @@ onBeforeUnmount(() => {
     </div>
 
     <template v-else>
+      <!-- Connected overview -->
+      <div v-if="dockerConnected" class="st-conv-top">
+        <section class="st-card st-stats-card" :aria-label="t('托管转换器概览指标')">
+          <div class="st-stats-grid">
+            <div class="st-stat-cell">
+              <p class="st-stat-label">{{ t("托管实例") }}</p>
+              <p class="st-stat-value">
+                {{ instances.length }} <span class="st-stat-value__unit">/ {{ runningInstances }}</span>
+              </p>
+              <p class="st-stat-meta">{{ t("已安装 / 运行中") }}</p>
+            </div>
+            <div class="st-stat-cell">
+              <p class="st-stat-label">{{ t("自动更新") }}</p>
+              <p class="st-stat-value">
+                {{ autoUpdateInstances }} <span class="st-stat-value__unit">/ {{ instances.length }}</span>
+              </p>
+              <p class="st-stat-meta">{{ t("已开启自动更新的实例") }}</p>
+            </div>
+            <div class="st-stat-cell">
+              <p class="st-stat-label">{{ t("进行中任务") }}</p>
+              <p class="st-stat-value">{{ activeTaskList.length }}</p>
+              <p class="st-stat-meta">{{ t("安装 / 更新 / 回滚") }}</p>
+            </div>
+            <div class="st-stat-cell">
+              <p class="st-stat-label">{{ t("默认网络") }}</p>
+              <p class="st-stat-value st-stat-value--compact" :title="dockerResolvedNetwork">
+                {{ dockerResolvedNetwork || t("自动识别") }}
+              </p>
+              <p class="st-stat-meta">{{ dockerEndpointSourceLabel }}</p>
+            </div>
+          </div>
+        </section>
+        <div class="st-conv-top-actions">
+          <UiButton variant="quiet" size="sm" @click="openTaskCenter()">
+            <RefreshCw v-if="activeTaskList.length > 0" class="h-3.5 w-3.5 animate-spin" />
+            <Activity v-else class="h-3.5 w-3.5" />
+            {{ t("操作记录") }}
+            <span v-if="activeTaskList.length > 0" class="st-conv-task-badge">{{ activeTaskList.length }}</span>
+          </UiButton>
+          <UiButton :disabled="loading" @click="loadAll" variant="quiet" size="sm">
+            <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
+            {{ t("刷新") }}
+          </UiButton>
+          <UiButton
+            class="st-conv-auto-update"
+            :disabled="busyKey !== null || hasActiveTaskAction('auto-update')"
+            @click="runAutoUpdate"
+            variant="quiet"
+            size="sm"
+            :title="t('立即检查一次自动更新')"
+          >
+            <Download class="h-3.5 w-3.5" />
+            {{ busyKey === "auto-update" ? t("提交中") : t("检查自动更新") }}
+          </UiButton>
+          <UiButton @click="openInstall()" variant="primary" size="sm">
+            <Plus class="h-3.5 w-3.5" />
+            {{ t("安装转换器") }}
+          </UiButton>
+        </div>
+      </div>
+
       <!-- Docker connection gate -->
       <section
         v-if="!dockerConnected"
@@ -1043,7 +1110,6 @@ onBeforeUnmount(() => {
             <div class="min-w-0 flex-1">
               <p class="st-docker-gate-step-title">{{ t("挂载 Docker socket") }}</p>
               <p class="st-docker-gate-step-desc">{{ t("宿主机与容器内路径均为") }} <span class="mono">/var/run/docker.sock</span></p>
-              <DockerSocketGuide embedded />
             </div>
           </div>
           <span class="st-docker-gate-arrow" aria-hidden="true"><ArrowRight class="h-3.5 w-3.5" /></span>
@@ -1071,6 +1137,10 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </div>
+        <div class="st-docker-gate-guide">
+          <p class="st-docker-gate-guide-title">{{ t("挂载参考") }}</p>
+          <DockerSocketGuide embedded />
+        </div>
         <div v-if="dockerNetworksError" class="st-docker-result st-docker-result--error" role="alert">
           <CircleX class="h-4 w-4 shrink-0" />
           <div class="min-w-0">
@@ -1081,40 +1151,7 @@ onBeforeUnmount(() => {
       </section>
 
       <!-- Instances -->
-      <section v-if="dockerConnected" id="converters-instances" class="st-flat-section">
-        <div class="st-conv-instances-head flex flex-wrap items-center justify-between gap-3">
-          <div class="st-card-head-main">
-            <span class="st-head-icon st-head-icon--blue"><Boxes class="h-3.5 w-3.5" /></span>
-            <h3 class="st-section-title">{{ t("托管实例") }}</h3>
-            <el-tag class="st-pill">{{ t("{count} 个实例", { count: instances.length }) }}</el-tag>
-          </div>
-          <div class="st-conv-header-actions flex flex-wrap items-center gap-2">
-            <UiButton variant="quiet" size="sm" @click="openTaskCenter()">
-              <RefreshCw v-if="activeTaskList.length > 0" class="h-3.5 w-3.5 animate-spin" />
-              <Activity v-else class="h-3.5 w-3.5" />
-              {{ t("操作记录") }}
-              <span v-if="activeTaskList.length > 0" class="st-conv-task-badge">{{ activeTaskList.length }}</span>
-            </UiButton>
-            <UiButton :disabled="loading" @click="loadAll" variant="quiet" size="sm">
-              <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
-              {{ t("刷新") }}
-            </UiButton>
-            <UiButton
-              :disabled="busyKey !== null || hasActiveTaskAction('auto-update')"
-              @click="runAutoUpdate"
-              variant="quiet"
-              size="sm"
-              :title="t('立即检查一次自动更新')"
-            >
-              <Download class="h-3.5 w-3.5" />
-              {{ busyKey === "auto-update" ? t("提交中") : t("检查自动更新") }}
-            </UiButton>
-            <UiButton @click="openInstall()" variant="primary" size="sm">
-              <Plus class="h-3.5 w-3.5" />
-              {{ t("安装转换器") }}
-            </UiButton>
-          </div>
-        </div>
+      <section v-if="dockerConnected" id="converters-instances">
         <p class="st-hint">{{ t("自动登记为托管后端，地址与 Token 由实例自动维护。") }}</p>
 
         <div v-if="primaryActiveTask" class="st-conv-active-strip">
@@ -1333,7 +1370,7 @@ onBeforeUnmount(() => {
             :description="
               hasActiveTaskAction('install')
                 ? t('安装任务正在执行，可在上方活动横幅或「操作记录」查看实时进度与日志。')
-                : t('点击右上角「安装转换器」，选择转换器、镜像和 Docker 网络后会自动部署。')
+                : t('点击「安装转换器」，选择转换器、镜像和 Docker 网络后会自动部署。')
             "
           />
         </div>
@@ -1343,7 +1380,7 @@ onBeforeUnmount(() => {
       <section
         v-if="dockerConnected"
         id="converters-docker"
-        class="st-flat-section"
+        class="st-card st-zone-card st-zone-card--teal p-4"
       >
         <div class="st-card-head-main">
           <span class="st-head-icon" :class="dockerConnected ? 'st-head-icon--teal' : 'st-head-icon--amber'">
@@ -1365,7 +1402,7 @@ onBeforeUnmount(() => {
             }}
           </el-tag>
         </div>
-        <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <div class="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
           <div class="rounded-card border border-line bg-surface px-3.5 py-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <span class="st-label !mb-0">{{ t("当前连接地址") }}</span>
@@ -1404,7 +1441,7 @@ onBeforeUnmount(() => {
       <section
         v-if="dockerConnected"
         id="converters-weights"
-        class="st-flat-section"
+        class="st-card st-zone-card st-zone-card--amber p-4"
       >
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="st-card-head-main">
@@ -1417,7 +1454,7 @@ onBeforeUnmount(() => {
             {{ t("刷新建议") }}
           </UiButton>
         </div>
-        <div v-if="weight && weight.items.length > 0" class="space-y-1.5">
+        <div v-if="weight && weight.items.length > 0" class="mt-3 space-y-1.5">
           <div
             v-for="item in weight.items"
             :key="item.backendId"
@@ -1453,10 +1490,10 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </div>
-        <div v-else>
+        <div v-else class="mt-3">
           <EmptyState :icon="Activity" :title="t('暂无权重建议')" :description="t('产生请求样本后按成功率、延迟与熔断状态计算。')" />
         </div>
-        <ul v-if="weight && weight.notes.length > 0" class="space-y-1 text-[11px] text-ink-3">
+        <ul v-if="weight && weight.notes.length > 0" class="mt-3 space-y-1 text-[11px] text-ink-3">
           <li v-for="note in weight.notes" :key="note" class="flex gap-1.5">
             <span class="shrink-0" aria-hidden="true">·</span>
             <span class="min-w-0">{{ note }}</span>

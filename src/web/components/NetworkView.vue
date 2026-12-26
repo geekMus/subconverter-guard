@@ -520,6 +520,9 @@ onMounted(() => {
                 </ul>
               </div>
             </div>
+            <p class="st-hint mt-3">
+              {{ t("宿主机运行 OpenClash / mihomo 并开启 Fake-IP 时，容器默认继承宿主机 DNS；建议在容器启动参数中指定真实 DNS，若 DNS 仍被劫持，可选择自定义代理并填写 http / socks5h 地址，由代理解析域名。") }}
+            </p>
           </div>
         </section>
       </form>

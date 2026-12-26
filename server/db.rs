@@ -899,10 +899,11 @@ fn migrate_default_dynamic_rule(conn: &Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
-const MIGRATE_DEFAULT_RULE_NAME_FLAG: &str = "migration.default_rule_name.v2";
+const MIGRATE_DEFAULT_RULE_NAME_FLAG: &str = "migration.default_rule_name.v3";
 
-/// One-time migration: rename the seeded default rule from the legacy
-/// "Subgate 通用规则" to "CM 动态增强规则". User-customized names are kept.
+/// One-time migration: rename the seeded default rule from the historical
+/// "Subgate 通用规则" / "CM 动态增强规则" to the current display name.
+/// User-customized names and descriptions are kept.
 fn migrate_default_rule_display_name(conn: &Connection) -> rusqlite::Result<()> {
     let done: Option<String> = conn
         .query_row(
@@ -915,8 +916,9 @@ fn migrate_default_rule_display_name(conn: &Connection) -> rusqlite::Result<()> 
         return Ok(());
     }
     let now = now_ms();
-    let legacy_name = crate::rule_center::LEGACY_DEFAULT_RULE_NAME;
-    let legacy_description = crate::rule_center::LEGACY_DEFAULT_RULE_DESCRIPTION;
+    let legacy_names = crate::rule_center::LEGACY_DEFAULT_RULE_NAMES;
+    let legacy_descriptions = crate::rule_center::LEGACY_DEFAULT_RULE_DESCRIPTIONS;
+    let is_legacy_name = |value: &str| legacy_names.contains(&value);
     let next_name = crate::rule_center::DEFAULT_RULE_NAME;
     let next_description = crate::rule_center::DEFAULT_RULE_DESCRIPTION;
 
@@ -935,15 +937,15 @@ fn migrate_default_rule_display_name(conn: &Connection) -> rusqlite::Result<()> 
             if rule.id != crate::rule_center::DEFAULT_RULE_ID {
                 continue;
             }
-            if rule.name == legacy_name {
+            if is_legacy_name(&rule.name) {
                 rule.name = next_name.to_string();
                 changed = true;
             }
-            if rule.description == legacy_description {
+            if legacy_descriptions.contains(&rule.description.as_str()) {
                 rule.description = next_description.to_string();
                 changed = true;
             }
-            if rule.source.kind == "default" && rule.source.label == legacy_name {
+            if rule.source.kind == "default" && is_legacy_name(&rule.source.label) {
                 rule.source.label = next_name.to_string();
                 changed = true;
             }
@@ -975,7 +977,7 @@ fn migrate_default_rule_display_name(conn: &Connection) -> rusqlite::Result<()> 
             if item.dynamic_rule_id.as_deref() != Some(crate::rule_center::DEFAULT_RULE_ID) {
                 continue;
             }
-            if item.label == legacy_name || item.label.trim().is_empty() {
+            if is_legacy_name(&item.label) || item.label.trim().is_empty() {
                 item.label = next_name.to_string();
                 changed = true;
             }
@@ -999,9 +1001,9 @@ fn migrate_default_rule_display_name(conn: &Connection) -> rusqlite::Result<()> 
     Ok(())
 }
 
-/// One-time migration: rename the default built-in rule-config group to 内置配置
-/// and pin the built-in rule config as the public default. Adding new items to the
-/// group later does not move the pinned default.
+/// One-time migration: rename the default built-in rule-config group to the current
+/// 内置规则 label and pin the built-in rule config as the public default. Adding new
+/// items to the group later does not move the pinned default.
 fn migrate_builtin_remote_config_group(conn: &Connection) -> rusqlite::Result<()> {
     const FLAG_KEY: &str = "builtin:remote-config-group-default:v1";
     let done: Option<String> = conn
@@ -1025,7 +1027,7 @@ fn migrate_builtin_remote_config_group(conn: &Connection) -> rusqlite::Result<()
         let mut changed = false;
         for item in &mut items {
             if item.group == "Subgate 规则" {
-                item.group = "内置配置".to_string();
+                item.group = crate::rule_center::DEFAULT_RULE_GROUP.to_string();
                 changed = true;
             }
         }
@@ -1048,6 +1050,79 @@ fn migrate_builtin_remote_config_group(conn: &Connection) -> rusqlite::Result<()
         {
             conn.execute(
                 "INSERT INTO settings (key, value, updated_at) VALUES ('remoteConfigs', ?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                rusqlite::params![updated, now],
+            )?;
+        }
+    }
+    conn.execute(
+        "INSERT INTO settings (key, value, updated_at) VALUES (?1, 'true', ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+        rusqlite::params![FLAG_KEY, now],
+    )?;
+    Ok(())
+}
+
+/// One-time migration: the built-in rule-config group was previously labelled
+/// "内置配置". Move stored public configs and rule sources to the current name.
+fn migrate_builtin_group_label(conn: &Connection) -> rusqlite::Result<()> {
+    const FLAG_KEY: &str = "builtin:rule-config-group-name:v2";
+    const LEGACY_GROUP: &str = "内置配置";
+    let done: Option<String> = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            [FLAG_KEY],
+            |row| row.get(0),
+        )
+        .ok();
+    if done.as_deref() == Some("true") {
+        return Ok(());
+    }
+    let now = now_ms();
+    let next_group = crate::rule_center::DEFAULT_RULE_GROUP;
+    if let Ok(raw) = conn.query_row(
+        "SELECT value FROM settings WHERE key = 'remoteConfigs'",
+        [],
+        |row| row.get::<_, String>(0),
+    ) && let Ok(mut items) =
+        serde_json::from_str::<Vec<crate::models::RemoteConfigItem>>(&raw)
+    {
+        let mut changed = false;
+        for item in &mut items {
+            if item.group == LEGACY_GROUP {
+                item.group = next_group.to_string();
+                changed = true;
+            }
+        }
+        if changed
+            && let Ok(updated) = serde_json::to_string(&items)
+        {
+            conn.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES ('remoteConfigs', ?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                rusqlite::params![updated, now],
+            )?;
+        }
+    }
+    if let Ok(raw) = conn.query_row(
+        "SELECT value FROM settings WHERE key = 'dynamicRules'",
+        [],
+        |row| row.get::<_, String>(0),
+    ) && let Ok(mut rules) =
+        serde_json::from_str::<Vec<crate::rule_center::DynamicRule>>(&raw)
+    {
+        let mut changed = false;
+        for rule in &mut rules {
+            if rule.source.group == LEGACY_GROUP {
+                rule.source.group = next_group.to_string();
+                changed = true;
+            }
+        }
+        if changed
+            && let Ok(updated) = serde_json::to_string(&rules)
+        {
+            conn.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES ('dynamicRules', ?1, ?2)
                  ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
                 rusqlite::params![updated, now],
             )?;
@@ -1087,7 +1162,7 @@ fn migrate_rule_source_group(conn: &Connection) -> rusqlite::Result<()> {
         let mut changed = false;
         for rule in &mut rules {
             if rule.source.group == "Subgate 规则" {
-                rule.source.group = "内置配置".to_string();
+                rule.source.group = crate::rule_center::DEFAULT_RULE_GROUP.to_string();
                 changed = true;
             }
         }
@@ -1444,6 +1519,7 @@ impl GuardDatabase {
         migrate_default_rule_display_name(&conn)?;
         migrate_builtin_remote_config_group(&conn)?;
         migrate_rule_source_group(&conn)?;
+        migrate_builtin_group_label(&conn)?;
         // 大表迁移放在后台执行，避免首次升级时阻塞启动。
         spawn_encryption_migration(stored_path.clone(), store.clone());
 
@@ -4332,8 +4408,8 @@ mod tests {
     fn settings_remote_configs_roundtrip_and_explicit_empty_list_persists() {
         let db = GuardDatabase::open(":memory:").unwrap();
         let mut settings = RuntimeSettings::default();
-        assert_eq!(settings.remote_configs.len(), 97);
-        assert_eq!(db.load_settings(&RuntimeSettings::default()).remote_configs.len(), 97);
+        assert_eq!(settings.remote_configs.len(), 1);
+        assert_eq!(db.load_settings(&RuntimeSettings::default()).remote_configs.len(), 1);
 
         settings.remote_configs = vec![
             crate::models::RemoteConfigItem {
@@ -4373,58 +4449,63 @@ mod tests {
     #[test]
     fn migration_renames_legacy_default_rule_without_overwriting_custom_names() {
         let db = GuardDatabase::open(":memory:").unwrap();
-        let mut rule = crate::rule_center::default_dynamic_rule();
-        rule.name = crate::rule_center::LEGACY_DEFAULT_RULE_NAME.into();
-        rule.description = crate::rule_center::LEGACY_DEFAULT_RULE_DESCRIPTION.into();
-        rule.source.label = crate::rule_center::LEGACY_DEFAULT_RULE_NAME.into();
-        let mut settings = db.load_settings(&RuntimeSettings::default());
-        settings.dynamic_rules = vec![rule];
-        settings.remote_configs = vec![crate::models::RemoteConfigItem {
-            group: crate::rule_center::DEFAULT_RULE_GROUP.into(),
-            label: crate::rule_center::LEGACY_DEFAULT_RULE_NAME.into(),
-            url: crate::rule_center::dynamic_rule_canonical_url(
-                crate::rule_center::DEFAULT_RULE_ID,
-            ),
-            tags: vec![],
-            is_default: false,
-            builtin_id: None,
-            dynamic_rule_id: Some(crate::rule_center::DEFAULT_RULE_ID.into()),
-        }];
-        db.save_settings(&settings).unwrap();
+        for (index, legacy_name) in crate::rule_center::LEGACY_DEFAULT_RULE_NAMES
+            .iter()
+            .enumerate()
         {
-            let conn = db.conn.lock().unwrap();
-            conn.execute(
-                "DELETE FROM settings WHERE key = ?1",
-                [MIGRATE_DEFAULT_RULE_NAME_FLAG],
-            )
-            .unwrap();
-            migrate_default_rule_display_name(&conn).unwrap();
+            let mut rule = crate::rule_center::default_dynamic_rule();
+            rule.name = (*legacy_name).into();
+            rule.description = crate::rule_center::LEGACY_DEFAULT_RULE_DESCRIPTIONS[index].into();
+            rule.source.label = (*legacy_name).into();
+            let mut settings = db.load_settings(&RuntimeSettings::default());
+            settings.dynamic_rules = vec![rule];
+            settings.remote_configs = vec![crate::models::RemoteConfigItem {
+                group: crate::rule_center::DEFAULT_RULE_GROUP.into(),
+                label: (*legacy_name).into(),
+                url: crate::rule_center::dynamic_rule_canonical_url(
+                    crate::rule_center::DEFAULT_RULE_ID,
+                ),
+                tags: vec![],
+                is_default: false,
+                builtin_id: None,
+                dynamic_rule_id: Some(crate::rule_center::DEFAULT_RULE_ID.into()),
+            }];
+            db.save_settings(&settings).unwrap();
+            {
+                let conn = db.conn.lock().unwrap();
+                conn.execute(
+                    "DELETE FROM settings WHERE key = ?1",
+                    [MIGRATE_DEFAULT_RULE_NAME_FLAG],
+                )
+                .unwrap();
+                migrate_default_rule_display_name(&conn).unwrap();
+            }
+            let loaded = db.load_settings(&RuntimeSettings::default());
+            assert_eq!(
+                loaded.dynamic_rules[0].name,
+                crate::rule_center::DEFAULT_RULE_NAME
+            );
+            assert_eq!(
+                loaded.dynamic_rules[0].description,
+                crate::rule_center::DEFAULT_RULE_DESCRIPTION
+            );
+            assert_eq!(
+                loaded.dynamic_rules[0].source.label,
+                crate::rule_center::DEFAULT_RULE_NAME
+            );
+            assert_eq!(
+                loaded.remote_configs[0].label,
+                crate::rule_center::DEFAULT_RULE_NAME
+            );
         }
-        let loaded = db.load_settings(&RuntimeSettings::default());
-        assert_eq!(
-            loaded.dynamic_rules[0].name,
-            crate::rule_center::DEFAULT_RULE_NAME
-        );
-        assert_eq!(
-            loaded.dynamic_rules[0].description,
-            crate::rule_center::DEFAULT_RULE_DESCRIPTION
-        );
-        assert_eq!(
-            loaded.dynamic_rules[0].source.label,
-            crate::rule_center::DEFAULT_RULE_NAME
-        );
-        assert_eq!(
-            loaded.remote_configs[0].label,
-            crate::rule_center::DEFAULT_RULE_NAME
-        );
 
         // A user-customized name is preserved, only the legacy description is refreshed.
+        let mut loaded = db.load_settings(&RuntimeSettings::default());
         let mut custom = loaded.dynamic_rules[0].clone();
         custom.name = "我的规则".into();
-        custom.description = crate::rule_center::LEGACY_DEFAULT_RULE_DESCRIPTION.into();
-        let mut settings = loaded;
-        settings.dynamic_rules = vec![custom];
-        db.save_settings(&settings).unwrap();
+        custom.description = crate::rule_center::LEGACY_DEFAULT_RULE_DESCRIPTIONS[1].into();
+        loaded.dynamic_rules = vec![custom];
+        db.save_settings(&loaded).unwrap();
         {
             let conn = db.conn.lock().unwrap();
             conn.execute(
@@ -4434,10 +4515,10 @@ mod tests {
             .unwrap();
             migrate_default_rule_display_name(&conn).unwrap();
         }
-        let loaded = db.load_settings(&RuntimeSettings::default());
-        assert_eq!(loaded.dynamic_rules[0].name, "我的规则");
+        let reloaded = db.load_settings(&RuntimeSettings::default());
+        assert_eq!(reloaded.dynamic_rules[0].name, "我的规则");
         assert_eq!(
-            loaded.dynamic_rules[0].description,
+            reloaded.dynamic_rules[0].description,
             crate::rule_center::DEFAULT_RULE_DESCRIPTION
         );
     }
@@ -4483,7 +4564,10 @@ mod tests {
         let loaded = db.load_settings(&RuntimeSettings::default());
         assert_eq!(loaded.remote_configs[0].group, "CM规则");
         assert!(!loaded.remote_configs[0].is_default);
-        assert_eq!(loaded.remote_configs[1].group, "内置配置");
+        assert_eq!(
+            loaded.remote_configs[1].group,
+            crate::rule_center::DEFAULT_RULE_GROUP
+        );
         assert!(loaded.remote_configs[1].is_default);
     }
 
@@ -4508,7 +4592,60 @@ mod tests {
             migrate_rule_source_group(&conn).unwrap();
         }
         let loaded = db.load_settings(&RuntimeSettings::default());
-        assert_eq!(loaded.dynamic_rules[0].source.group, "内置配置");
+        assert_eq!(
+            loaded.dynamic_rules[0].source.group,
+            crate::rule_center::DEFAULT_RULE_GROUP
+        );
+    }
+
+    #[test]
+    fn migration_renames_builtin_group_label_to_builtin_rules() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        {
+            let conn = db.conn.lock().unwrap();
+            conn.execute(
+                "DELETE FROM settings WHERE key = 'builtin:rule-config-group-name:v2'",
+                [],
+            )
+            .unwrap();
+            let item = crate::models::RemoteConfigItem {
+                group: "内置配置".into(),
+                label: "预设规则".into(),
+                url: crate::rule_center::dynamic_rule_canonical_url(
+                    crate::rule_center::DEFAULT_RULE_ID,
+                ),
+                tags: vec![],
+                is_default: true,
+                builtin_id: None,
+                dynamic_rule_id: Some(crate::rule_center::DEFAULT_RULE_ID.to_string()),
+            };
+            conn.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES ('remoteConfigs', ?1, 0)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                rusqlite::params![serde_json::to_string(&vec![item]).unwrap()],
+            )
+            .unwrap();
+            let mut rule = crate::rule_center::default_dynamic_rule();
+            rule.source.group = "内置配置".into();
+            conn.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES ('dynamicRules', ?1, 0)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                rusqlite::params![serde_json::to_string(&vec![rule]).unwrap()],
+            )
+            .unwrap();
+            migrate_builtin_group_label(&conn).unwrap();
+        }
+        let loaded = db.load_settings(&RuntimeSettings::default());
+        let builtin = loaded
+            .remote_configs
+            .iter()
+            .find(|item| item.dynamic_rule_id.as_deref() == Some(crate::rule_center::DEFAULT_RULE_ID))
+            .expect("builtin rule config");
+        assert_eq!(builtin.group, crate::rule_center::DEFAULT_RULE_GROUP);
+        assert_eq!(
+            loaded.dynamic_rules[0].source.group,
+            crate::rule_center::DEFAULT_RULE_GROUP
+        );
     }
 
     #[test]

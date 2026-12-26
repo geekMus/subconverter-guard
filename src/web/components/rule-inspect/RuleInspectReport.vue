@@ -243,6 +243,20 @@ const entriesSummary = computed(() => {
   });
 });
 
+const groupsSummary = computed(() => {
+  const groups = props.report.groups ?? [];
+  if (!groups.length) return t("未检测到策略组");
+  const proxy = groups.filter((group) => group.role === "proxy").length;
+  const direct = groups.filter((group) => group.role === "direct").length;
+  const reject = groups.filter((group) => group.role === "reject").length;
+  return t("共 {total} 个策略组：代理 {proxy}、直连 {direct}、拦截 {reject}", {
+    total: groups.length,
+    proxy,
+    direct,
+    reject,
+  });
+});
+
 const CAPABILITY_META: Record<string, { icon: Component; tone: string }> = {
   adblock: { icon: ShieldBan, tone: "rose" },
   streaming: { icon: Clapperboard, tone: "violet" },
@@ -488,7 +502,7 @@ function entryTags(tags?: string[]): string[] {
       </header>
 
       <div class="ri-analysis-grid">
-        <div class="ri-analysis-card">
+        <div class="ri-analysis-card ri-tone--sky">
           <div class="ri-analysis-head">
             <h4 class="ri-analysis-title">{{ t("中国大陆分流") }}</h4>
             <span class="ri-badge" :class="chinaModeTone">{{ chinaModeLabel }}</span>
@@ -521,7 +535,7 @@ function entryTags(tags?: string[]): string[] {
           </div>
         </div>
 
-        <div class="ri-analysis-card">
+        <div class="ri-analysis-card ri-tone--violet">
           <div class="ri-analysis-head">
             <h4 class="ri-analysis-title">{{ t("目标分组与流量分布") }}</h4>
             <span v-if="report.routing.targets.length" class="ri-badge">
@@ -541,7 +555,7 @@ function entryTags(tags?: string[]): string[] {
           </div>
         </div>
 
-        <div class="ri-analysis-card ri-analysis-card--wide">
+        <div class="ri-analysis-card ri-analysis-card--wide ri-tone--teal">
           <div class="ri-analysis-head">
             <h4 class="ri-analysis-title">{{ t("地区分流") }}</h4>
             <span class="ri-badge">
@@ -590,14 +604,12 @@ function entryTags(tags?: string[]): string[] {
       </div>
     </section>
 
-    <section class="ri-panel" aria-labelledby="ri-report-entries-title">
+    <section class="ri-panel ri-panel--entries" aria-labelledby="ri-report-entries-title">
       <header class="ri-panel-head">
         <div class="ri-panel-title-wrap">
           <span class="ri-section-icon ri-tone--amber" aria-hidden="true"><FileText /></span>
           <div>
-            <h3 id="ri-report-entries-title" class="ri-panel-title">
-              {{ t("规则明细与结构") }}
-            </h3>
+            <h3 id="ri-report-entries-title" class="ri-panel-title">{{ t("规则明细") }}</h3>
             <p class="ri-panel-desc">{{ entriesSummary }}</p>
           </div>
         </div>
@@ -610,16 +622,6 @@ function entryTags(tags?: string[]): string[] {
           >
             <component :is="entriesOpen ? ChevronUp : ChevronDown" />
             {{ entriesOpen ? t("收起规则明细") : t("展开规则明细") }}
-          </button>
-          <button
-            v-if="report.groups.length"
-            type="button"
-            class="ri-btn ri-btn--soft ri-btn--sm"
-            :aria-expanded="groupsOpen"
-            @click="groupsOpen = !groupsOpen"
-          >
-            <component :is="groupsOpen ? ChevronUp : ChevronDown" />
-            {{ groupsOpen ? t("收起策略组") : t("查看策略组") }}
           </button>
         </div>
       </header>
@@ -649,7 +651,7 @@ function entryTags(tags?: string[]): string[] {
 
         <p v-if="!visibleEntries.length" class="ri-empty-note">{{ t("没有匹配的规则明细") }}</p>
         <div v-else class="ri-entry-list">
-          <div v-for="entry in visibleEntries" :key="entry.id" class="ri-entry-item">
+          <div v-for="entry in visibleEntries" :key="entry.id" class="ri-entry-item" :data-role="entry.role">
             <div class="ri-entry-head">
               <span class="ri-badge" :class="entryKindBadgeClass(entry.kind)">
                 {{ entryKindDesc(entry.kind) }}
@@ -670,33 +672,60 @@ function entryTags(tags?: string[]): string[] {
           </button>
         </div>
       </template>
+      <p v-else class="ri-empty-note">
+        {{ t("展开后可查看逐条规则、目标分组、角色与功能标签") }}
+      </p>
+    </section>
 
-      <template v-if="groupsOpen">
-        <div class="ri-group-grid">
-          <div v-for="group in report.groups" :key="group.name" class="ri-group-card">
-            <div class="ri-group-head">
-              <strong class="ri-group-name">{{ group.name }}</strong>
-              <span class="ri-badge ri-badge--muted">{{ group.kind }}</span>
-              <span class="ri-badge">{{ roleLabel(group.role) }}</span>
-            </div>
-            <div v-if="group.members.length" class="ri-group-members">
-              <span
-                v-for="(member, idx) in group.members.slice(0, 6)"
-                :key="idx"
-                class="ri-chip ri-chip--mono"
-              >
-                {{ groupMemberLabel(member) }}
-              </span>
-              <span v-if="group.members.length > 6" class="ri-chip">
-                +{{ group.members.length - 6 }}
-              </span>
-            </div>
+    <section
+      v-if="report.groups.length"
+      class="ri-panel ri-panel--groups"
+      aria-labelledby="ri-report-groups-title"
+    >
+      <header class="ri-panel-head">
+        <div class="ri-panel-title-wrap">
+          <span class="ri-section-icon ri-tone--green" aria-hidden="true"><Network /></span>
+          <div>
+            <h3 id="ri-report-groups-title" class="ri-panel-title">{{ t("策略组") }}</h3>
+            <p class="ri-panel-desc">{{ groupsSummary }}</p>
           </div>
         </div>
-      </template>
+        <div class="ri-panel-actions">
+          <button
+            type="button"
+            class="ri-btn ri-btn--soft ri-btn--sm"
+            :aria-expanded="groupsOpen"
+            @click="groupsOpen = !groupsOpen"
+          >
+            <component :is="groupsOpen ? ChevronUp : ChevronDown" />
+            {{ groupsOpen ? t("收起策略组") : t("查看策略组") }}
+          </button>
+        </div>
+      </header>
 
-      <p v-if="!entriesOpen && !groupsOpen" class="ri-empty-note">
-        {{ t("展开后可查看逐条规则、目标分组、角色与功能标签") }}
+      <div v-if="groupsOpen" class="ri-group-grid">
+        <div v-for="group in report.groups" :key="group.name" class="ri-group-card">
+          <div class="ri-group-head">
+            <strong class="ri-group-name">{{ group.name }}</strong>
+            <span class="ri-badge ri-badge--muted">{{ group.kind }}</span>
+            <span class="ri-badge">{{ roleLabel(group.role) }}</span>
+          </div>
+          <div v-if="group.members.length" class="ri-group-members">
+            <span
+              v-for="(member, idx) in group.members.slice(0, 6)"
+              :key="idx"
+              class="ri-chip ri-chip--mono"
+            >
+              {{ groupMemberLabel(member) }}
+            </span>
+            <span v-if="group.members.length > 6" class="ri-chip">
+              +{{ group.members.length - 6 }}
+            </span>
+          </div>
+        </div>
+      </div>
+      <p v-else class="ri-empty-note">
+        {{ t("展开后可查看策略组成员、类型与角色") }}
       </p>
     </section>
   </article>

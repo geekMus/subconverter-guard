@@ -456,8 +456,8 @@ pub fn normalize_remote_config_tag_palette(colors: Vec<String>) -> Result<Vec<St
     }
 }
 
-/// Built-in rule-config presets imported from sub-web-modify. Used when the
-/// settings store has no saved remoteConfigs entry yet.
+/// Default public rule-config seed: the built-in dynamic rule only. Third-party
+/// CM / ACL presets are opt-in via the static pack in docs/cm-acl-rule-configs.json.
 pub fn default_remote_configs() -> Vec<RemoteConfigItem> {
     serde_json::from_str(include_str!("default_remote_configs.json")).unwrap_or_default()
 }
@@ -496,19 +496,19 @@ pub fn normalize_remote_configs(
             .filter(|id| !id.is_empty());
         if builtin_id.is_some() && dynamic_raw.is_some() {
             return Err(format!(
-                "规则配置第 {number} 项：内置规则与规则库规则不能同时指定"
+                "规则配置第 {number} 项，内置规则与规则库规则不能同时指定"
             ));
         }
         let builtin_rule = match builtin_id {
             Some(id) => match crate::builtin_rules::rule_by_id(id) {
                 Some(rule) => {
                     if !builtin_seen.insert(rule.id.to_string()) {
-                        return Err(format!("规则配置第 {number} 项：内置规则不能重复添加"));
+                        return Err(format!("规则配置第 {number} 项，内置规则不能重复添加"));
                     }
                     Some(rule)
                 }
                 None => {
-                    return Err(format!("规则配置第 {number} 项：未知的内置规则"));
+                    return Err(format!("规则配置第 {number} 项，未知的内置规则"));
                 }
             },
             None => None,
@@ -516,10 +516,10 @@ pub fn normalize_remote_configs(
         let dynamic_rule_id = match dynamic_raw {
             Some(id) => {
                 if !crate::rule_center::is_valid_rule_id(id) {
-                    return Err(format!("规则配置第 {number} 项：规则标识无效"));
+                    return Err(format!("规则配置第 {number} 项，规则标识无效"));
                 }
                 if !dynamic_seen.insert(id.to_string()) {
-                    return Err(format!("规则配置第 {number} 项：规则不能重复添加"));
+                    return Err(format!("规则配置第 {number} 项，规则不能重复添加"));
                 }
                 Some(id.to_string())
             }
@@ -532,38 +532,38 @@ pub fn normalize_remote_configs(
         };
         let url = url.trim();
         if group.is_empty() {
-            return Err(format!("规则配置第 {number} 项：请填写分组名称"));
+            return Err(format!("规则配置第 {number} 项，请填写分组名称"));
         }
         if group.chars().count() > MAX_REMOTE_CONFIG_GROUP_CHARS {
             return Err(format!(
-                "规则配置第 {number} 项：分组名称不能超过 {MAX_REMOTE_CONFIG_GROUP_CHARS} 个字符"
+                "规则配置第 {number} 项，分组名称不能超过 {MAX_REMOTE_CONFIG_GROUP_CHARS} 个字符"
             ));
         }
         if group.chars().any(char::is_control) {
-            return Err(format!("规则配置第 {number} 项：分组名称不能包含控制字符"));
+            return Err(format!("规则配置第 {number} 项，分组名称不能包含控制字符"));
         }
         if label.is_empty() {
-            return Err(format!("规则配置第 {number} 项：请填写规则配置名称"));
+            return Err(format!("规则配置第 {number} 项，请填写规则配置名称"));
         }
         if label.chars().count() > MAX_REMOTE_CONFIG_LABEL_CHARS {
             return Err(format!(
-                "规则配置第 {number} 项：规则配置名称不能超过 {MAX_REMOTE_CONFIG_LABEL_CHARS} 个字符"
+                "规则配置第 {number} 项，规则配置名称不能超过 {MAX_REMOTE_CONFIG_LABEL_CHARS} 个字符"
             ));
         }
         if label.chars().any(char::is_control) {
-            return Err(format!("规则配置第 {number} 项：规则配置名称不能包含控制字符"));
+            return Err(format!("规则配置第 {number} 项，规则配置名称不能包含控制字符"));
         }
         if url.is_empty() {
-            return Err(format!("规则配置第 {number} 项：请填写规则地址"));
+            return Err(format!("规则配置第 {number} 项，请填写规则地址"));
         }
         if url.chars().count() > MAX_REMOTE_CONFIG_URL_CHARS {
             return Err(format!(
-                "规则配置第 {number} 项：规则地址不能超过 {MAX_REMOTE_CONFIG_URL_CHARS} 个字符"
+                "规则配置第 {number} 项，规则地址不能超过 {MAX_REMOTE_CONFIG_URL_CHARS} 个字符"
             ));
         }
         if url.chars().any(|c| c.is_control() || c.is_whitespace()) {
             return Err(format!(
-                "规则配置第 {number} 项：规则地址中不能包含空格或控制字符"
+                "规则配置第 {number} 项，规则地址中不能包含空格或控制字符"
             ));
         }
         let valid_url = url::Url::parse(url).is_ok_and(|parsed| {
@@ -571,7 +571,7 @@ pub fn normalize_remote_configs(
         });
         if !valid_url {
             return Err(format!(
-                "规则配置第 {number} 项：规则地址需为有效的 http(s) 链接"
+                "规则配置第 {number} 项，规则地址需为有效的 http(s) 链接"
             ));
         }
         let mut tags = Vec::new();
@@ -583,25 +583,25 @@ pub fn normalize_remote_configs(
             }
             if tags.len() >= MAX_REMOTE_CONFIG_TAGS {
                 return Err(format!(
-                    "规则配置第 {number} 项：标签最多 {MAX_REMOTE_CONFIG_TAGS} 个"
+                    "规则配置第 {number} 项，标签最多 {MAX_REMOTE_CONFIG_TAGS} 个"
                 ));
             }
             if text.is_empty() {
-                return Err(format!("规则配置第 {number} 项：标签文字不能为空"));
+                return Err(format!("规则配置第 {number} 项，标签文字不能为空"));
             }
             if text.chars().count() > MAX_REMOTE_CONFIG_TAG_TEXT_CHARS {
                 return Err(format!(
-                    "规则配置第 {number} 项：标签文字不能超过 {MAX_REMOTE_CONFIG_TAG_TEXT_CHARS} 个字符"
+                    "规则配置第 {number} 项，标签文字不能超过 {MAX_REMOTE_CONFIG_TAG_TEXT_CHARS} 个字符"
                 ));
             }
             if text.chars().any(char::is_control) {
                 return Err(format!(
-                    "规则配置第 {number} 项：标签文字不能包含控制字符"
+                    "规则配置第 {number} 项，标签文字不能包含控制字符"
                 ));
             }
             let Some(color) = normalize_hex_color(color) else {
                 return Err(format!(
-                    "规则配置第 {number} 项：标签颜色需为 #RRGGBB 格式"
+                    "规则配置第 {number} 项，标签颜色需为 #RRGGBB 格式"
                 ));
             };
             if tags.iter().any(|existing: &RemoteConfigTag| existing.text == text) {
@@ -639,7 +639,7 @@ pub fn normalize_remote_configs_with_rules(
                 .any(|rule| rule.id == id && rule.status == "published");
             if !exists {
                 return Err(format!(
-                    "规则配置第 {} 项：规则不存在或尚未发布",
+                    "规则配置第 {} 项，规则不存在或尚未发布",
                     index + 1
                 ));
             }
@@ -1244,7 +1244,6 @@ pub struct SubscriptionInsight {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashSet;
 
     #[test]
     fn routing_timeout_limits_allow_two_minutes_attempt_and_ten_minutes_total() {
@@ -1268,12 +1267,13 @@ mod tests {
     }
 
     #[test]
-    fn default_remote_configs_cover_sub_web_modify_presets_and_validate_entries() {
+    fn default_remote_configs_keep_only_builtin_and_validate_entries() {
         let defaults = default_remote_configs();
-        assert_eq!(defaults.len(), 97);
-        let groups: HashSet<&str> = defaults.iter().map(|item| item.group.as_str()).collect();
-        assert_eq!(groups.len(), 8);
-        assert_eq!(defaults[0].group, "内置配置");
+        assert_eq!(defaults.len(), 1);
+        assert_eq!(
+            defaults[0].group,
+            crate::rule_center::DEFAULT_RULE_GROUP
+        );
         assert!(defaults[0].is_default);
         assert_eq!(defaults[0].builtin_id, None);
         assert_eq!(
@@ -1281,8 +1281,6 @@ mod tests {
             Some(crate::rule_center::DEFAULT_RULE_ID)
         );
         assert!(defaults[0].url.contains("subgate-default.ini"));
-        assert_eq!(defaults[1].group, "CM规则");
-        assert!(defaults[1].url.contains("ACL4SSR_Online.ini"));
 
         let normalized = normalize_remote_configs(vec![RemoteConfigItem {
             group: " 自定义 ".into(),

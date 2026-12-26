@@ -1089,8 +1089,7 @@ const filteredDynamicRules = computed(() => {
   return publishedDynamicRules.value.filter(
     (rule) =>
       rule.name.toLowerCase().includes(query) ||
-      rule.description.toLowerCase().includes(query) ||
-      rule.publicUrl.toLowerCase().includes(query),
+      rule.description.toLowerCase().includes(query),
   );
 });
 const dynamicRuleGroupChoices = computed(() => {
@@ -1706,8 +1705,10 @@ function exportSelectedConfigs() {
 
 const importDialogOpen = ref(false);
 const importStep = ref<ImportStep>("pick");
-const importSourceMode = ref<"file" | "paste">("file");
+const importSourceMode = ref<"file" | "paste" | "url">("file");
 const importPasteText = ref("");
+const importUrl = ref("");
+const importUrlLoading = ref(false);
 const importError = ref("");
 const importDragging = ref(false);
 const importFileInput = ref<HTMLInputElement | null>(null);
@@ -1718,7 +1719,7 @@ const IMPORT_FILE_MAX_BYTES = 4 * 1024 * 1024;
 
 const importDialogDescription = computed(() =>
   importStep.value === "pick"
-    ? t("选择 JSON 文件或粘贴导出内容，解析后可勾选要导入的分组与规则配置项。")
+    ? t("选择 JSON 文件、粘贴导出内容或填写地址，解析后可勾选要导入的分组与规则配置项。")
     : t("勾选要导入的分组与规则配置项，按需映射目标分组；导入会写入当前草稿，点击保存后生效。"),
 );
 
@@ -1790,6 +1791,27 @@ async function loadImportFile(file: File) {
   }
 }
 
+async function loadImportFromUrl() {
+  if (importUrlLoading.value) return;
+  importError.value = "";
+  const raw = importUrl.value.trim();
+  if (!/^https?:\/\//i.test(raw)) {
+    importError.value = t("请填写 http(s) 开头的规则配置地址");
+    return;
+  }
+  importUrlLoading.value = true;
+  try {
+    const result = await api.fetchRemoteConfigImport(raw);
+    importPasteText.value = result.text;
+    parseImportText();
+  } catch (err) {
+    importError.value =
+      err instanceof Error ? err.message : t("读取规则配置地址失败");
+  } finally {
+    importUrlLoading.value = false;
+  }
+}
+
 function triggerImportFile() {
   importFileInput.value?.click();
 }
@@ -1811,7 +1833,7 @@ function onImportDrop(event: DragEvent) {
   if (file) void loadImportFile(file);
 }
 
-function setImportSourceMode(mode: "file" | "paste") {
+function setImportSourceMode(mode: "file" | "paste" | "url") {
   if (importSourceMode.value === mode) return;
   importSourceMode.value = mode;
   importError.value = "";
@@ -1821,6 +1843,8 @@ function resetImportState() {
   importStep.value = "pick";
   importSourceMode.value = "file";
   importPasteText.value = "";
+  importUrl.value = "";
+  importUrlLoading.value = false;
   importError.value = "";
   importDragging.value = false;
   importGroups.value = [];
@@ -3435,7 +3459,6 @@ onMounted(() => {
                   </el-tag>
                 </span>
                 <span v-if="rule.description" class="st-dyn-picker-desc">{{ rule.description }}</span>
-                <span class="st-dyn-picker-url mono">{{ rule.publicUrl }}</span>
               </span>
             </button>
           </li>
@@ -3527,6 +3550,22 @@ onMounted(() => {
                 <small>{{ t("直接粘贴备份文本") }}</small>
               </span>
             </button>
+            <button
+              id="import-tab-url"
+              type="button"
+              role="tab"
+              class="st-import-source-tab"
+              :class="{ 'is-active': importSourceMode === 'url' }"
+              :aria-selected="importSourceMode === 'url'"
+              aria-controls="import-panel-url"
+              @click="setImportSourceMode('url')"
+            >
+              <span class="st-import-source-tab-icon" aria-hidden="true"><Link2 class="h-4 w-4" /></span>
+              <span class="st-import-source-tab-copy">
+                <strong>{{ t("从地址导入") }}</strong>
+                <small>{{ t("读取远程 JSON") }}</small>
+              </span>
+            </button>
           </div>
 
           <TabPanelTransition>
@@ -3562,7 +3601,7 @@ onMounted(() => {
             </div>
           </div>
           <div
-            v-else
+            v-else-if="importSourceMode === 'paste'"
             key="paste"
             id="import-panel-paste"
             role="tabpanel"
@@ -3582,6 +3621,34 @@ onMounted(() => {
                 :aria-label="t('规则配置 JSON')"
               />
               <p class="st-hint">{{ t("支持本页「批量导出」生成的 JSON 备份（最多 4 MB）") }}</p>
+            </div>
+          </div>
+          <div
+            v-else
+            key="url"
+            id="import-panel-url"
+            role="tabpanel"
+            aria-labelledby="import-tab-url"
+            class="st-import-pick-panel"
+          >
+            <div class="st-import-paste">
+              <label class="st-label" for="remote-config-import-url">{{ t("规则配置地址") }}</label>
+              <el-input
+                id="remote-config-import-url"
+                v-model="importUrl"
+                class="mono st-import-url-input"
+                spellcheck="false"
+                placeholder="https://example.com/subgate-remote-configs.json"
+                :aria-label="t('规则配置导入地址')"
+                @keyup.enter="loadImportFromUrl"
+              >
+                <template #prefix>
+                  <Link2 class="h-3.5 w-3.5" />
+                </template>
+              </el-input>
+              <p class="st-hint">
+                {{ t("仅支持 Subgate 批量导出格式；可填写仓库主分支的静态规则文件地址，读取后会先进入预览。") }}
+              </p>
             </div>
           </div>
           </TabPanelTransition>
@@ -3784,11 +3851,29 @@ onMounted(() => {
       <template #footer>
         <template v-if="importStep === 'pick'">
           <span class="st-transfer-foot-summary">
-            {{ importSourceMode === "file" ? t("选择文件后自动解析预览，不会直接修改规则配置。") : t("解析后将先进入预览，不会直接修改规则配置。") }}
+            {{
+              importSourceMode === "file"
+                ? t("选择文件后自动解析预览，不会直接修改规则配置。")
+                : importSourceMode === "url"
+                  ? t("读取地址后会先进入预览，不会直接修改规则配置。")
+                  : t("解析后将先进入预览，不会直接修改规则配置。")
+            }}
           </span>
           <UiButton type="button" variant="quiet" size="sm" @click="closeImportDialog">{{ t("取消") }}</UiButton>
           <UiButton v-if="importSourceMode === 'paste'" type="button" variant="primary" size="sm" :disabled="!importPasteText.trim()" @click="parseImportText">
             {{ t("解析并预览") }}
+          </UiButton>
+          <UiButton
+            v-else-if="importSourceMode === 'url'"
+            type="button"
+            variant="primary"
+            size="sm"
+            :loading="importUrlLoading"
+            :disabled="!importUrl.trim() || importUrlLoading"
+            @click="loadImportFromUrl"
+          >
+            <Link2 class="h-3.5 w-3.5" />
+            {{ t("读取并解析") }}
           </UiButton>
           <UiButton v-else type="button" variant="primary" size="sm" @click="triggerImportFile">
             <Upload class="h-3.5 w-3.5" />
@@ -6007,7 +6092,7 @@ onMounted(() => {
 }
 .st-import-source-tabs {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
   padding: 4px;
   border: 1px solid var(--st-line);
@@ -6177,6 +6262,12 @@ onMounted(() => {
   font-family: var(--st-font-mono);
   font-size: 12px;
   line-height: 1.55;
+}
+.st-import-url-input :deep(.el-input__wrapper) {
+  min-height: 38px;
+  border-radius: 10px;
+  font-family: var(--st-font-mono);
+  font-size: 12px;
 }
 .st-import-error {
   margin: 0;
@@ -7329,11 +7420,5 @@ onMounted(() => {
   font-size: 12px;
   line-height: 1.5;
   word-break: break-word;
-}
-.st-dyn-picker-url {
-  color: var(--st-ink-3);
-  font-family: var(--st-font-mono);
-  font-size: 11px;
-  word-break: break-all;
 }
 </style>

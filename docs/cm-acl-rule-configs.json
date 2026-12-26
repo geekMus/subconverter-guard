@@ -1,0 +1,154 @@
+{
+  "format": "subgate.remote-configs",
+  "version": 1,
+  "exportedAt": 1798243200000,
+  "groups": [
+    {
+      "name": "CM规则",
+      "items": [
+        {
+          "label": "CM_Online 默认版 识别港美地区(与Github同步)",
+          "url": "https://raw.githubusercontent.com/cmliu/ACL4SSR/main/Clash/config/ACL4SSR_Online.ini",
+          "tags": [
+            {
+              "text": "推荐",
+              "color": "#2563eb"
+            }
+          ],
+          "isDefault": false
+        },
+        {
+          "label": "CM_Online_MultiCountry 识别港美地区 负载均衡(与Github同步)",
+          "url": "https://raw.githubusercontent.com/cmliu/ACL4SSR/main/Clash/config/ACL4SSR_Online_MultiCountry.ini",
+          "tags": [],
+          "isDefault": false
+        },
+        {
+          "label": "CM_Online_MultiCountry_CF 识别港美地区、CloudFlareCDN 负载均衡 Worker节点专用(与Github同步)",
+          "url": "https://raw.githubusercontent.com/cmliu/ACL4SSR/main/Clash/config/ACL4SSR_Online_MultiCountry_CF.ini",
+          "tags": [],
+          "isDefault": false
+        },
+        {
+          "label": "CM_Online_Full 识别多地区分组(与Github同步)",
+          "url": "https://raw.githubusercontent.com/cmliu/ACL4SSR/main/Clash/config/ACL4SSR_Online_Full.ini",
+          "tags": [],
+          "isDefault": false
+        },
+        {
+          "label": "CM_Online_Full_CF 识别多地区、CloudFlareCDN 分组 Worker节点专用(与Github同步)",
+          "url": "https://raw.githubusercontent.com/cmliu/ACL4SSR/main/Clash/config/ACL4SSR_Online_Full_CF.ini",
+          "tags": [],
+          "isDefault": false
+        },
+        {
+          "label": "CM_Online_Full_MultiMode 识别多地区 负载均衡(与Github同步)",
+          "url": "https://raw.githubusercontent.com/cmliu/ACL4SSR/main/Clash/config/ACL4SSR_Online_Full_MultiMode.ini",
+          "tags": [],
+          "isDefault": false
+        },
+        {
+          "label": "CM_Online_Full_MultiMode_CF 识别多地区、CloudFlareCDN 负载均衡 Worker节点专用(与Github同步)",
+          "url": "https://raw.githubusercontent.com/cmliu/ACL4SSR/main/Clash/config/ACL4SSR_Online_Full_MultiMode_CF.ini",
+          "tags": [],
+          "isDefault": false
+        }
+      ]
+    },
+    {
+      "name": "ACL规则",
+      "items": [
+        {
+          "label": "ACL_默认版",
+          "url": "https://raw.githubusercontent.com/ACL4SSR/ACL4SSR/master/Clash/config/ACL4SSR_Online.ini",
+          "tags": [],
+          "isDefault": false
+        },
+        {
+          "label": "ACL_无测速版",
+          "url": "https://raw.githubusercontent.com/ACL4SSR/ACL4SSR/master/Clash/config/ACL4SSR_Online_NoAuto.ini",
+          "tags": [],
+          "isDefault": false
+        },
+        {
+          "label": "ACL_去广告版",
+          "url": "https://raw.githubusercontent.com/ACL4SSR/ACL4SSR/master/Clash/config/ACL4SSR_Online_AdblockPlus.ini",
+          "tags": [],
+          "isDefault": false
+        },
+        {
+          "label": "ACL_多国家版",
+          "url": "https://raw.githubusercontent.com/ACL4SSR/ACL4SSR/master/Clash/config/ACL4SSR_Online_MultiCountry.ini",
+          "tags": [],
+          "isDefault": false
+        },
+        {
+          "label": "ACL_无Reject版",
+          "url": "https://raw.githubusercontent.com/ACL4SSR/ACL4SSR/master/Clash/config/ACL4SSR_Online_NoReject.ini",
+          "tags": [],
+          "isDefault": false
+        },
+        {
+          "label": "ACL_无测速精简版",
+          "url": "https://raw.githubusercontent.com/ACL4SSR/ACL4SSR/master/Clash/config/ACL4SSR_Online_Mini_NoAuto.ini",
+          "tags": [],
+          "isDefault": false
+        },
+        {
+          "label": "ACL_全分组版",
+          "url": "https://raw.githubusercontent.com/ACL4SSR/ACL4SSR/master/Clash/config/ACL4SSR_Online_Full.ini",
+          "tags": [],
+          "isDefault": false
+        },
+        {
+          "label": "ACL_全分组谷歌版",
+          "url": "https://raw.githubusercontent.com/ACL4SSR/ACL4SSR/master/Clash/config/ACL4SSR_Online_Full_Google.ini",
+          "tags": [],
+          "isDefault": false
+        },
+        {
+          "label": "ACL_全分组多模式版",
+          "url": "https://raw.githubusercontent.com/ACL4SSR/ACL4SSR/master/Clash/config/ACL4SSR_Online_Full_MultiMode.ini",
+          "tags": [],
+          "isDefault": false
+        },
+        {
+          "label": "ACL_全分组奈飞版",
+          "url": "https://raw.githubusercontent.com/ACL4SSR/ACL4SSR/master/Clash/config/ACL4SSR_Online_Full_Netflix.ini",
+          "tags": [],
+          "isDefault": false
+        },
+        {
+          "label": "ACL_精简版",
+          "url": "https://raw.githubusercontent.com/ACL4SSR/ACL4SSR/master/Clash/config/ACL4SSR_Online_Mini.ini",
+          "tags": [],
+          "isDefault": false
+        },
+        {
+          "label": "ACL_去广告精简版",
+          "url": "https://raw.githubusercontent.com/ACL4SSR/ACL4SSR/master/Clash/config/ACL4SSR_Online_Mini_AdblockPlus.ini",
+          "tags": [],
+          "isDefault": false
+        },
+        {
+          "label": "ACL_Fallback精简版",
+          "url": "https://raw.githubusercontent.com/ACL4SSR/ACL4SSR/master/Clash/config/ACL4SSR_Online_Mini_Fallback.ini",
+          "tags": [],
+          "isDefault": false
+        },
+        {
+          "label": "ACL_多国家精简版",
+          "url": "https://raw.githubusercontent.com/ACL4SSR/ACL4SSR/master/Clash/config/ACL4SSR_Online_Mini_MultiCountry.ini",
+          "tags": [],
+          "isDefault": false
+        },
+        {
+          "label": "ACL_多模式精简版",
+          "url": "https://raw.githubusercontent.com/ACL4SSR/ACL4SSR/master/Clash/config/ACL4SSR_Online_Mini_MultiMode.ini",
+          "tags": [],
+          "isDefault": false
+        }
+      ]
+    }
+  ]
+}

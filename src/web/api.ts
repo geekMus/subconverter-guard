@@ -228,6 +228,11 @@ export const api = {
   nodeMaskTask: (id: number) => request<NodeMaskTask>(`/api/admin/node-mask/tasks/${id}`),
 
   getSettings: () => request<RuntimeSettings>("/api/admin/settings"),
+  fetchRemoteConfigImport: (url: string) =>
+    request<{ text: string }>("/api/admin/settings/remote-config-import", {
+      method: "POST",
+      body: JSON.stringify({ url }),
+    }),
 
   // GitHub Star 验证（Device Flow）：状态、设备码、轮询与解除。
   starStatus: () => request<StarGateStatus>("/api/admin/star/status"),

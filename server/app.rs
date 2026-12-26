@@ -2269,6 +2269,10 @@ pub fn build_admin_router(state: AppState) -> Router {
             get(admin::get_settings).put(admin::save_settings),
         )
         .route(
+            "/api/admin/settings/remote-config-import",
+            post(admin::fetch_remote_config_import),
+        )
+        .route(
             "/api/admin/star/status",
             get(crate::star_gate::status_handler),
         )
@@ -6161,7 +6165,7 @@ custom_proxy_group=Proxy`select`.*
             .find(|rule| rule["id"] == "subgate-default")
             .expect("default rule seeded in library");
         assert_eq!(default_rule["status"], "published");
-        assert_eq!(default_rule["publicGroups"], json!(["内置配置"]));
+        assert_eq!(default_rule["publicGroups"], json!(["内置规则"]));
 
         let public_config: serde_json::Value = client
             .get(format!("{public_base}/api/public/config"))
@@ -6172,7 +6176,10 @@ custom_proxy_group=Proxy`select`.*
             .await
             .unwrap();
         let default_option = &public_config["remoteConfigs"][0]["options"][0];
-        assert_eq!(default_option["label"], "CM 动态增强规则");
+        assert_eq!(
+            default_option["label"],
+            crate::rule_center::DEFAULT_RULE_NAME
+        );
         assert_eq!(default_option["dynamic"], true);
         assert!(default_option["value"]
             .as_str()
@@ -6233,7 +6240,10 @@ custom_proxy_group=Proxy`select`.*
         .await
         .unwrap();
         assert_eq!(inspected_default["targetKind"], "internal");
-        assert_eq!(inspected_default["name"], "CM 动态增强规则");
+        assert_eq!(
+            inspected_default["name"],
+            crate::rule_center::DEFAULT_RULE_NAME
+        );
 
         let inspected_public: serde_json::Value = auth(
             client
@@ -6298,7 +6308,7 @@ custom_proxy_group=Proxy`select`.*
         assert_eq!(restored["id"], "subgate-default");
         assert_eq!(restored["name"], crate::rule_center::DEFAULT_RULE_NAME);
         assert_eq!(restored["status"], "published");
-        assert_eq!(restored["publicGroups"], json!(["内置配置"]));
+        assert_eq!(restored["publicGroups"], json!(["内置规则"]));
 
         let public_after_restore: serde_json::Value = client
             .get(format!("{public_base}/api/public/config"))
@@ -6930,6 +6940,17 @@ rules:
         });
 
         let (state, public_base, admin_base, client) = test_admin_state().await;
+        let mut seeded = (*state.get_settings()).clone();
+        seeded.remote_configs.push(crate::models::RemoteConfigItem {
+            group: "静态".into(),
+            label: "静态 ACL".into(),
+            url: "https://example.com/ACL4SSR_Online.ini".into(),
+            tags: vec![],
+            is_default: false,
+            builtin_id: None,
+            dynamic_rule_id: None,
+        });
+        state.set_settings(seeded);
         seed_test_backend(&state, "mock", &format!("http://{upstream_addr}"), "");
         let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
 
@@ -6947,7 +6968,7 @@ rules:
             .unwrap()
             .iter()
             .all(|source| source["kind"] == "remote" && source["builtinId"].is_null()));
-        assert_eq!(sources["defaultGroup"], "内置配置");
+        assert_eq!(sources["defaultGroup"], "内置规则");
 
         let inspect_sources: serde_json::Value = auth(
             client.get(format!("{admin_base}/api/admin/rules/inspect/sources")),
@@ -6970,8 +6991,8 @@ rules:
                 .post(format!("{admin_base}/api/admin/rules/parse"))
                 .json(&json!({
                     "kind": "content",
-                    "label": "CM 动态增强规则",
-                    "group": "内置配置",
+                    "label": crate::rule_center::DEFAULT_RULE_NAME,
+                    "group": "内置规则",
                     "content": crate::builtin_rules::all()[0].static_config
                 })),
         )
@@ -7286,7 +7307,7 @@ rules:
         let readded: serde_json::Value = auth(
             client
                 .post(format!("{admin_base}/api/admin/rules/{rule_id}/public-config"))
-                .json(&json!({ "group": "内置配置" })),
+                .json(&json!({ "group": "内置规则" })),
         )
         .send()
         .await
@@ -7294,7 +7315,7 @@ rules:
         .json()
         .await
         .unwrap();
-        assert_eq!(readded["publicGroups"], json!(["内置配置"]));
+        assert_eq!(readded["publicGroups"], json!(["内置规则"]));
 
         let deleted: serde_json::Value = auth(
             client.delete(format!("{admin_base}/api/admin/rules/{rule_id}")),
@@ -7575,7 +7596,7 @@ rules:
         .json()
         .await
         .unwrap();
-        assert_eq!(settings["remoteConfigs"].as_array().unwrap().len(), 97);
+        assert_eq!(settings["remoteConfigs"].as_array().unwrap().len(), 1);
         assert_eq!(settings["remoteConfigs"][0]["tags"][0]["text"], "推荐");
         assert_eq!(settings["remoteConfigs"][0]["builtinId"], serde_json::Value::Null);
         assert_eq!(settings["remoteConfigs"][0]["dynamicRuleId"], "subgate-default");
@@ -7590,8 +7611,8 @@ rules:
             .await
             .unwrap();
         let groups = public_config["remoteConfigs"].as_array().unwrap();
-        assert_eq!(groups.len(), 8);
-        assert_eq!(groups[0]["label"], "内置配置");
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0]["label"], "内置规则");
         assert!(
             groups[0]["options"][0]["value"]
                 .as_str()
@@ -7602,13 +7623,6 @@ rules:
         assert_eq!(groups[0]["options"][0]["dynamic"], true);
         assert_eq!(groups[0]["options"][0]["tags"][0]["text"], "推荐");
         assert_eq!(groups[0]["options"][0]["tags"][0]["color"], "#2563eb");
-        assert_eq!(groups[1]["label"], "CM规则");
-        assert!(
-            groups[1]["options"][0]["value"]
-                .as_str()
-                .unwrap()
-                .contains("ACL4SSR_Online.ini")
-        );
         assert!(
             public_config["defaultRemoteConfig"]
                 .as_str()
@@ -9229,6 +9243,15 @@ custom_proxy_group=Proxy`select`.*
         let mut settings = (*state.get_settings()).clone();
         assert!(!settings.remote_configs.is_empty());
         settings.remote_configs[0].label = "公开展示规则".into();
+        settings.remote_configs.push(crate::models::RemoteConfigItem {
+            group: "静态".into(),
+            label: "静态 ACL".into(),
+            url: "https://example.com/ACL4SSR_Online.ini".into(),
+            tags: vec![],
+            is_default: false,
+            builtin_id: None,
+            dynamic_rule_id: None,
+        });
         let default_rule = settings
             .dynamic_rules
             .iter()

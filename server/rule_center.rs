@@ -12,17 +12,21 @@ use crate::regions;
 
 pub const RULE_ROUTE_PREFIX: &str = "/__sg/rules/";
 pub const RULE_CANONICAL_ORIGIN: &str = "https://rules.subgate.invalid";
-pub const DEFAULT_RULE_GROUP: &str = "内置配置";
+pub const DEFAULT_RULE_GROUP: &str = "内置规则";
 /// 项目自带的预设规则 id；它只是规则库中的一条普通已发布规则，可编辑、可删除，
 /// 删除后可通过「恢复预设规则」按内置基座重新生成。
 pub const DEFAULT_RULE_ID: &str = "subgate-default";
-/// 预设规则名称：基于 CM 规则（ACL4SSR Online Full CF）做动态增强调整。
-pub const DEFAULT_RULE_NAME: &str = "CM 动态增强规则";
+/// 预设规则名称：以 CM_Online_Full_CF（ACL4SSR Online Full CF）为静态基座，
+/// 由网关做动态增强调整，名称直接体现来源，便于在规则库中辨认。
+pub const DEFAULT_RULE_NAME: &str = "基于 CM_Online_Full_CF 动态增强规则";
 pub const DEFAULT_RULE_DESCRIPTION: &str =
-    "基于 CM 规则（ACL4SSR Online Full CF）做动态调整的预设规则，可自由修改、删除或随时恢复";
-/// 旧版预设名称与描述，仅用于一次性数据迁移，避免覆盖用户自定义名称。
-pub const LEGACY_DEFAULT_RULE_NAME: &str = "Subgate 通用规则";
-pub const LEGACY_DEFAULT_RULE_DESCRIPTION: &str = "项目自带的默认规则，可自由修改或删除";
+    "CM_Online_Full_CF（ACL4SSR Online Full CF）静态基座加网关动态调整的预设规则，可自由修改、删除或随时恢复";
+/// 历史预设名称与描述，仅用于一次性数据迁移，避免覆盖用户自定义名称。
+pub const LEGACY_DEFAULT_RULE_NAMES: &[&str] = &["CM 动态增强规则", "Subgate 通用规则"];
+pub const LEGACY_DEFAULT_RULE_DESCRIPTIONS: &[&str] = &[
+    "基于 CM 规则（ACL4SSR Online Full CF）做动态调整的预设规则，可自由修改、删除或随时恢复",
+    "项目自带的默认规则，可自由修改或删除",
+];
 pub const MAX_DYNAMIC_RULES: usize = 100;
 pub const MAX_RULE_NAME_CHARS: usize = 200;
 pub const MAX_RULE_DESCRIPTION_CHARS: usize = 240;
@@ -858,7 +862,7 @@ pub fn normalize_dynamic_rules(rules: Vec<DynamicRule>) -> Result<Vec<DynamicRul
     for rule in rules {
         let normalized = normalize_dynamic_rule(rule, true)?;
         if !seen.insert(normalized.id.clone()) {
-            return Err(format!("规则标识重复：{}", normalized.id));
+            return Err(format!("规则标识「{}」重复", normalized.id));
         }
         out.push(normalized);
     }
@@ -3551,13 +3555,23 @@ pub async fn list_rule_sources_handler(
     .into_response()
 }
 
-fn source_fetch_error_message(err: &reqwest::Error) -> String {
+fn source_fetch_error_message(err: &reqwest::Error, fake_ip_hint: bool) -> String {
     if err.is_timeout() {
-        "拉取来源规则失败：请求超时，请稍后重试".to_string()
+        if fake_ip_hint {
+            "来源规则请求超时，容器 DNS 返回了本地代理 fake-IP；请为容器指定真实 DNS，或在网络设置中配置 http / socks5h 代理后重试".to_string()
+        } else {
+            "来源规则请求超时，请稍后重试".to_string()
+        }
     } else if err.is_connect() {
-        "拉取来源规则失败：无法连接到目标服务器，请检查网络后重试".to_string()
+        if fake_ip_hint {
+            "无法连接来源规则服务器，容器 DNS 返回了本地代理 fake-IP，容器流量未接入该代理网络；请为容器指定真实 DNS，或在网络设置中配置 http / socks5h 代理".to_string()
+        } else {
+            "无法连接来源规则服务器，请检查网络后重试".to_string()
+        }
+    } else if fake_ip_hint {
+        "来源规则请求失败，容器 DNS 返回了本地代理 fake-IP；请为容器指定真实 DNS，或在网络设置中配置 http / socks5h 代理".to_string()
     } else {
-        "拉取来源规则失败：网络请求失败，请稍后重试".to_string()
+        "来源规则请求失败，请稍后重试".to_string()
     }
 }
 
@@ -3568,19 +3582,24 @@ async fn fetch_source_rule_text(
     let url = state
         .outbound
         .validate_target(raw_url)
-        .map_err(|err| format!("来源规则地址无效：{}", err.message()))?;
-    state
+        .map_err(|err| err.message().to_string())?;
+    let resolved = state
         .outbound
         .check_resolved(&url)
         .await
-        .map_err(|err| format!("来源规则地址无效：{}", err.message()))?;
+        .map_err(|err| err.message().to_string())?;
+    let fake_ip_hint = !state.outbound.proxy_active()
+        && !resolved.is_empty()
+        && resolved
+            .iter()
+            .all(|ip| crate::net_guard::is_fake_ip(*ip));
     let mut attempts = 0;
     let response = loop {
         attempts += 1;
         match state
             .outbound
             .get(&url)
-            .map_err(|err| format!("来源规则地址无效：{}", err.message()))?
+            .map_err(|err| err.message().to_string())?
             .timeout(Duration::from_secs(8))
             .send()
             .await
@@ -3588,12 +3607,12 @@ async fn fetch_source_rule_text(
             Ok(response) => break response,
             // 外部规则源偶发连接复位或超时时自动重试一次。
             Err(_) if attempts < 2 => continue,
-            Err(err) => return Err(source_fetch_error_message(&err)),
+            Err(err) => return Err(source_fetch_error_message(&err, fake_ip_hint)),
         }
     };
     if !response.status().is_success() {
         return Err(format!(
-            "拉取来源规则失败：HTTP {}",
+            "来源规则服务器返回 HTTP {}",
             response.status().as_u16()
         ));
     }
@@ -3605,7 +3624,7 @@ async fn fetch_source_rule_text(
     let bytes = response
         .bytes()
         .await
-        .map_err(|err| source_fetch_error_message(&err))?;
+        .map_err(|err| source_fetch_error_message(&err, fake_ip_hint))?;
     if bytes.len() > MAX_SOURCE_BYTES {
         return Err("来源规则内容超过 2 MB 限制".into());
     }
@@ -4621,7 +4640,16 @@ mod tests {
 
     #[test]
     fn inspect_targets_include_library_and_public_static_rules() {
-        let settings = crate::models::RuntimeSettings::default();
+        let mut settings = crate::models::RuntimeSettings::default();
+        settings.remote_configs.push(crate::models::RemoteConfigItem {
+            group: "静态".into(),
+            label: "静态规则".into(),
+            url: "https://example.com/ACL4SSR_Online.ini".into(),
+            tags: vec![],
+            is_default: false,
+            builtin_id: None,
+            dynamic_rule_id: None,
+        });
         let targets = collect_inspect_targets(&settings);
         assert!(targets
             .iter()

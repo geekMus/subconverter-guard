@@ -1541,6 +1541,83 @@ pub async fn get_settings(State(state): State<AppState>, headers: HeaderMap) -> 
     Json(settings.as_ref()).into_response()
 }
 
+
+const REMOTE_CONFIG_IMPORT_MAX_BYTES: usize = 4 * 1024 * 1024;
+
+#[derive(Deserialize)]
+pub struct RemoteConfigImportFetchRequest {
+    pub url: String,
+}
+
+/// Fetch a remote Subgate rule-config transfer file for the bulk import dialog.
+/// The response body is parsed by the front-end so the import preview stays the
+/// single source of truth for the accepted format.
+pub async fn fetch_remote_config_import(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<RemoteConfigImportFetchRequest>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    let raw = body.url.trim();
+    if raw.is_empty() {
+        return err_response(StatusCode::BAD_REQUEST, "请填写规则配置导入地址");
+    }
+    let url = match state.outbound.validate_target(raw) {
+        Ok(url) => url,
+        Err(err) => return err_response(StatusCode::BAD_REQUEST, err.message()),
+    };
+    if let Err(err) = state.outbound.check_resolved(&url).await {
+        return err_response(StatusCode::BAD_REQUEST, err.message());
+    }
+    let request = match state.outbound.get(&url) {
+        Ok(request) => request,
+        Err(err) => return err_response(StatusCode::BAD_REQUEST, err.message()),
+    };
+    let response = match request
+        .timeout(Duration::from_secs(10))
+        .header(header::ACCEPT, "application/json")
+        .send()
+        .await
+    {
+        Ok(response) => response,
+        Err(err) => {
+            let message = if err.is_timeout() {
+                "规则配置导入地址请求超时"
+            } else if err.is_connect() {
+                "无法连接规则配置导入地址"
+            } else {
+                "读取规则配置导入地址失败"
+            };
+            return err_response(StatusCode::BAD_REQUEST, message);
+        }
+    };
+    if !response.status().is_success() {
+        return err_response(
+            StatusCode::BAD_REQUEST,
+            &format!(
+                "规则配置导入地址返回 HTTP {}",
+                response.status().as_u16()
+            ),
+        );
+    }
+    if response
+        .content_length()
+        .is_some_and(|length| length as usize > REMOTE_CONFIG_IMPORT_MAX_BYTES)
+    {
+        return err_response(StatusCode::BAD_REQUEST, "规则配置导入内容超过 4 MB");
+    }
+    let bytes = match response.bytes().await {
+        Ok(bytes) => bytes,
+        Err(_) => return err_response(StatusCode::BAD_REQUEST, "读取规则配置导入内容失败"),
+    };
+    if bytes.len() > REMOTE_CONFIG_IMPORT_MAX_BYTES {
+        return err_response(StatusCode::BAD_REQUEST, "规则配置导入内容超过 4 MB");
+    }
+    Json(json!({ "text": String::from_utf8_lossy(&bytes) })).into_response()
+}
+
 pub async fn save_settings(
     State(state): State<AppState>,
     headers: HeaderMap,
