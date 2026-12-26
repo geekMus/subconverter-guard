@@ -346,7 +346,7 @@ function emptyDraft(): RuleDraft {
       regionAliases: [],
       extraRules: [],
       removedGroups: [],
-      dropDirectOnlyGroups: false,
+      dropDirectOnlyGroups: true,
     },
     createdAt: 0,
     updatedAt: 0,

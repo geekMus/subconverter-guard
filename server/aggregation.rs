@@ -119,6 +119,7 @@ pub struct AggProfileRow {
     pub prefix_source_name: bool,
     pub dedup_nodes: bool,
     pub rename_nodes: bool,
+    /// 特性词已内置为始终保留；字段保留用于兼容存量数据列。
     pub keep_node_traits: bool,
     pub node_sort: String,
     pub rule_config_url: String,
@@ -2236,8 +2237,8 @@ fn node_traits(name: &str) -> Vec<&'static str> {
     hits
 }
 
-/// 按「地区 + 地区内序号（+ 特性词）」重写节点名；同一地区的序号各自从 01 开始，重名追加 -2/-3。
-fn apply_auto_rename(entries: &mut [(Value, BuiltNodeMeta)], keep_traits: bool) {
+/// 按「地区 + 地区内序号 + 特性词」重写节点名；特性词始终保留，同一地区的序号各自从 01 开始，重名追加 -2/-3。
+fn apply_auto_rename(entries: &mut [(Value, BuiltNodeMeta)]) {
     if entries.is_empty() {
         return;
     }
@@ -2265,12 +2266,10 @@ fn apply_auto_rename(entries: &mut [(Value, BuiltNodeMeta)], keep_traits: bool) 
             .len()
             .max(2);
         let mut base = format!("{region} {index:0width$}");
-        if keep_traits {
-            let traits = node_traits(&meta.name);
-            if !traits.is_empty() {
-                base.push_str(" · ");
-                base.push_str(&traits.join(" · "));
-            }
+        let traits = node_traits(&meta.name);
+        if !traits.is_empty() {
+            base.push_str(" · ");
+            base.push_str(&traits.join(" · "));
         }
         let mut unique = base.clone();
         let mut suffix = 2;
@@ -2459,7 +2458,7 @@ fn build_profile_from_sources<'a>(
     }
 
     if profile.rename_nodes {
-        apply_auto_rename(&mut entries, profile.keep_node_traits);
+        apply_auto_rename(&mut entries);
     }
 
     let mut region_map: HashMap<String, (u32, Vec<String>)> = HashMap::new();
@@ -3319,7 +3318,6 @@ fn profile_view(
         "prefixSourceName": profile.prefix_source_name,
         "dedupNodes": profile.dedup_nodes,
         "renameNodes": profile.rename_nodes,
-        "keepNodeTraits": profile.keep_node_traits,
         "nodeSort": profile.node_sort,
         "ruleConfigUrl": profile.rule_config_url,
         "nodeCount": summary.node_count,
@@ -3583,7 +3581,6 @@ pub struct ProfileInput {
     #[serde(default)]
     pub rename_nodes: Option<bool>,
     #[serde(default)]
-    pub keep_node_traits: Option<bool>,
     pub node_sort: Option<String>,
     pub rule_config_url: Option<String>,
     pub enabled: Option<bool>,
@@ -4204,7 +4201,7 @@ pub async fn preview_profile_handler(
         prefix_source_name: input.prefix_source_name.unwrap_or(false),
         dedup_nodes: input.dedup_nodes.unwrap_or(false),
         rename_nodes: input.rename_nodes.unwrap_or(false),
-        keep_node_traits: input.keep_node_traits.unwrap_or(true),
+        keep_node_traits: true,
         node_sort: normalize_node_sort(input.node_sort.as_deref().unwrap_or("default")).to_string(),
         rule_config_url: String::new(),
         last_access_at: None,
@@ -4302,7 +4299,7 @@ pub async fn create_profile_handler(
     let prefix_source_name = input.prefix_source_name.unwrap_or(false);
     let dedup_nodes = input.dedup_nodes.unwrap_or(false);
     let rename_nodes = input.rename_nodes.unwrap_or(false);
-    let keep_node_traits = input.keep_node_traits.unwrap_or(true);
+    let keep_node_traits = true;
     let node_sort = normalize_node_sort(input.node_sort.as_deref().unwrap_or("default"));
     let rule_config_url = match sanitize_rule_config_url(input.rule_config_url.as_deref()) {
         Ok(value) => value,
@@ -4402,9 +4399,6 @@ pub async fn update_profile_handler(
     }
     if let Some(rename_nodes) = input.rename_nodes {
         next.rename_nodes = rename_nodes;
-    }
-    if let Some(keep_node_traits) = input.keep_node_traits {
-        next.keep_node_traits = keep_node_traits;
     }
     if let Some(node_sort) = input.node_sort.as_deref() {
         next.node_sort = normalize_node_sort(node_sort).to_string();
@@ -5536,7 +5530,6 @@ Connection: close
         );
         let mut profile = profile_for(vec![1]);
         profile.rename_nodes = true;
-        profile.keep_node_traits = true;
         let built = build_profile(&profile, &[source]);
         let names: Vec<&str> = built.proxies.iter().map(|(name, _)| name.as_str()).collect();
         assert_eq!(names.len(), 4);

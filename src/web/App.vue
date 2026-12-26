@@ -89,7 +89,6 @@ const BackendsView = lazyView(() => import("./components/BackendsView.vue"));
 const ConvertersView = lazyView(() => import("./components/ConvertersView.vue"));
 const NetworkView = lazyView(() => import("./components/NetworkView.vue"));
 const PublicPageView = lazyView(() => import("./components/PublicPageView.vue"));
-const AnnouncementsView = lazyView(() => import("./components/AnnouncementsView.vue"));
 const SettingsView = lazyView(() => import("./components/SettingsView.vue"));
 const RuleManagerView = lazyView(() => import("./components/RuleManagerView.vue"));
 const SystemView = lazyView(() => import("./components/SystemView.vue"));
@@ -107,7 +106,6 @@ type TabKey =
   | "converters"
   | "rules"
   | "public"
-  | "notices"
   | "network"
   | "settings"
   | "system";
@@ -173,7 +171,6 @@ const TAB_KEYS: TabKey[] = [
   "blacklist",
   "nodemask",
   "public",
-  "notices",
   "network",
   "shortlinks",
   "system",
@@ -951,12 +948,6 @@ onBeforeUnmount(() => {
             @dirty-change="dirtyHandler('public')"
             @focus-consumed="publicFocusSection = ''"
             @fork-rule="handleForkRule"
-          />
-
-          <AnnouncementsView
-            v-else-if="activeTab === 'notices'"
-            key="notices"
-            @notify="notify"
           />
 
           <SettingsView

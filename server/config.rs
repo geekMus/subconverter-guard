@@ -211,7 +211,6 @@ impl ServerConfig {
                 public_aggregation_enabled: true,
                 remote_configs: default_remote_configs(),
                 remote_config_tag_palette: default_remote_config_tag_palette(),
-                announcements: Vec::new(),
                 node_mask_enabled: parse_bool("NODE_MASK_ENABLED", false),
                 node_mask_public_base_url: env_var("NODE_MASK_PUBLIC_BASE_URL").unwrap_or_default(),
                 agg_default_refresh_minutes: DEFAULT_AGG_REFRESH_MINUTES,

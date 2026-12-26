@@ -3388,50 +3388,6 @@
     "en": "Proxy bypass list supports up to 256 entries"
   },
   {
-    "zh": "公告最多 {MAX_ANNOUNCEMENTS} 条",
-    "en": "At most {MAX_ANNOUNCEMENTS} announcements are allowed"
-  },
-  {
-    "zh": "请填写公告标题",
-    "en": "Enter an announcement title"
-  },
-  {
-    "zh": "公告标题不能超过 {MAX_ANNOUNCEMENT_TITLE_CHARS} 个字符",
-    "en": "Announcement title must be at most {MAX_ANNOUNCEMENT_TITLE_CHARS} characters"
-  },
-  {
-    "zh": "公告标题不能包含控制字符",
-    "en": "Announcement title must not contain control characters"
-  },
-  {
-    "zh": "公告内容不能超过 {MAX_ANNOUNCEMENT_CONTENT_CHARS} 个字符",
-    "en": "Announcement content must be at most {MAX_ANNOUNCEMENT_CONTENT_CHARS} characters"
-  },
-  {
-    "zh": "公告内容不能包含控制字符",
-    "en": "Announcement content must not contain control characters"
-  },
-  {
-    "zh": "公告级别无效（支持 info / success / warning / danger）",
-    "en": "Invalid announcement level (info / success / warning / danger)"
-  },
-  {
-    "zh": "公告开始时间无效",
-    "en": "Invalid announcement start time"
-  },
-  {
-    "zh": "公告结束时间无效",
-    "en": "Invalid announcement end time"
-  },
-  {
-    "zh": "公告结束时间必须晚于开始时间",
-    "en": "Announcement end time must be after the start time"
-  },
-  {
-    "zh": "不可关闭的公告必须设置结束时间",
-    "en": "A non-dismissible announcement must have an end time"
-  },
-  {
     "zh": "仓库地址格式应为 owner/repo",
     "en": "Repository must be in owner/repo form"
   },

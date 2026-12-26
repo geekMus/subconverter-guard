@@ -496,32 +496,6 @@ export interface RuleInspection {
   entries: InspectedEntry[];
 }
 
-export type AnnouncementLevel = "info" | "success" | "warning" | "danger";
-
-/** 公开页公告：后台可配置级别、生效时间窗与是否允许访客关闭。 */
-export interface AnnouncementItem {
-  id: string;
-  title: string;
-  content: string;
-  level: AnnouncementLevel;
-  enabled: boolean;
-  dismissible: boolean;
-  startAt: number | null;
-  endAt: number | null;
-  updatedAt: number;
-}
-
-/** 公开引导配置下发的公告：revision 变化后，已关闭的访客会重新看到它。 */
-export interface PublicAnnouncement {
-  id: string;
-  title: string;
-  content: string;
-  level: AnnouncementLevel;
-  dismissible: boolean;
-  revision: string;
-  endsAt: number | null;
-}
-
 export interface RuntimeSettings {
   rateLimitEnabled: boolean;
   rateLimitMax: number;
@@ -560,7 +534,6 @@ export interface RuntimeSettings {
   publicAggregationEnabled: boolean;
   remoteConfigs: RemoteConfigItem[];
   remoteConfigTagPalette: string[];
-  announcements: AnnouncementItem[];
   nodeMaskEnabled: boolean;
   nodeMaskPublicBaseUrl: string;
   aggDefaultRefreshMinutes: number;
@@ -1303,7 +1276,6 @@ export interface AggProfileView {
   prefixSourceName: boolean;
   dedupNodes: boolean;
   renameNodes: boolean;
-  keepNodeTraits: boolean;
   nodeSort: AggNodeSort;
   ruleConfigUrl: string;
   nodeCount: number;
@@ -1331,7 +1303,6 @@ export interface AggProfileInput {
   prefixSourceName?: boolean;
   dedupNodes?: boolean;
   renameNodes?: boolean;
-  keepNodeTraits?: boolean;
   nodeSort?: AggNodeSort;
   ruleConfigUrl?: string;
   enabled?: boolean;
