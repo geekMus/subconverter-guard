@@ -1449,6 +1449,7 @@ impl GuardDatabase {
               prefix_source_name INTEGER NOT NULL DEFAULT 0,
               dedup_nodes INTEGER NOT NULL DEFAULT 0,
               node_sort TEXT NOT NULL DEFAULT 'default',
+              rule_config_url TEXT NOT NULL DEFAULT '',
               last_access_at INTEGER,
               access_count INTEGER NOT NULL DEFAULT 0,
               created_at INTEGER NOT NULL,
@@ -1456,6 +1457,25 @@ impl GuardDatabase {
             );
 
             CREATE INDEX IF NOT EXISTS idx_agg_profiles_order ON agg_profiles (sort_order, id);
+
+            CREATE TABLE IF NOT EXISTS agg_access_logs (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              profile_id INTEGER NOT NULL,
+              ts INTEGER NOT NULL,
+              client_ip TEXT NOT NULL DEFAULT '',
+              user_agent TEXT NOT NULL DEFAULT '',
+              format TEXT NOT NULL DEFAULT '',
+              via TEXT NOT NULL DEFAULT 'direct',
+              short_code TEXT NOT NULL DEFAULT '',
+              rule_url TEXT NOT NULL DEFAULT '',
+              node_count INTEGER NOT NULL DEFAULT 0,
+              status INTEGER NOT NULL DEFAULT 200
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_agg_access_logs_profile_ts
+              ON agg_access_logs (profile_id, ts DESC, id DESC);
+            CREATE INDEX IF NOT EXISTS idx_agg_access_logs_ts
+              ON agg_access_logs (ts DESC);
 
             DROP TABLE IF EXISTS rule_profiles;
             ",
@@ -1554,8 +1574,17 @@ impl GuardDatabase {
             "node_sort",
             "TEXT NOT NULL DEFAULT 'default'",
         )?;
+        ensure_column(
+            &conn,
+            "agg_profiles",
+            "rule_config_url",
+            "TEXT NOT NULL DEFAULT ''",
+        )?;
+        ensure_column(&conn, "short_links", "agg_profile_id", "INTEGER")?;
         conn.execute_batch(
-            "CREATE INDEX IF NOT EXISTS idx_logs_backend ON request_logs (backend_id);
+            "CREATE INDEX IF NOT EXISTS idx_short_links_agg_profile
+                 ON short_links (agg_profile_id, created_at DESC);
+             CREATE INDEX IF NOT EXISTS idx_logs_backend ON request_logs (backend_id);
              CREATE INDEX IF NOT EXISTS idx_logs_subscription_ts
                  ON request_logs (ts DESC, id DESC)
                  WHERE response_kind = 'subscription';",
@@ -2021,6 +2050,7 @@ impl GuardDatabase {
         .optional()
     }
 
+    #[cfg(test)]
     pub fn insert_short_link(
         &self,
         code: &str,
@@ -2030,10 +2060,24 @@ impl GuardDatabase {
         expires_at: i64,
         now: i64,
     ) -> rusqlite::Result<ShortLinkRecord> {
+        self.insert_short_link_with_profile(code, target_path, note, ttl_days, expires_at, now, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn insert_short_link_with_profile(
+        &self,
+        code: &str,
+        target_path: &str,
+        note: &str,
+        ttl_days: i64,
+        expires_at: i64,
+        now: i64,
+        agg_profile_id: Option<i64>,
+    ) -> rusqlite::Result<ShortLinkRecord> {
         let conn = self.conn.lock().expect("db mutex poisoned");
         conn.execute(
-            "INSERT INTO short_links (code, target_path, target_hash, note, ttl_days, enabled, expires_at, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6, ?7, ?7)",
+            "INSERT INTO short_links (code, target_path, target_hash, note, ttl_days, enabled, expires_at, created_at, updated_at, agg_profile_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6, ?7, ?7, ?8)",
             params![
                 code,
                 self.store.encrypt(target_path),
@@ -2041,7 +2085,8 @@ impl GuardDatabase {
                 note,
                 ttl_days,
                 expires_at,
-                now
+                now,
+                agg_profile_id
             ],
         )?;
         let id = conn.last_insert_rowid();
@@ -2058,6 +2103,56 @@ impl GuardDatabase {
             last_accessed_at: None,
             access_count: 0,
         })
+    }
+
+    pub fn list_short_links_by_agg_profile(
+        &self,
+        profile_id: i64,
+    ) -> rusqlite::Result<Vec<ShortLinkRecord>> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let mut stmt = conn.prepare(
+            "SELECT * FROM short_links WHERE agg_profile_id = ?1 ORDER BY created_at DESC, id DESC",
+        )?;
+        let rows = stmt.query_map([profile_id], |row| map_short_link_row(row, &self.store))?;
+        rows.collect()
+    }
+
+    pub fn count_short_links_by_agg_profiles(
+        &self,
+        now: i64,
+    ) -> rusqlite::Result<HashMap<i64, (i64, i64)>> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let mut stmt = conn.prepare(
+            "SELECT agg_profile_id,
+                    SUM(CASE WHEN enabled = 1 AND expires_at > ?1 THEN 1 ELSE 0 END),
+                    COUNT(*)
+             FROM short_links
+             WHERE agg_profile_id IS NOT NULL
+             GROUP BY agg_profile_id",
+        )?;
+        let mut out = HashMap::new();
+        let rows = stmt.query_map([now], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, i64>(2)?,
+            ))
+        })?;
+        for row in rows {
+            let (profile_id, active, total) = row?;
+            out.insert(profile_id, (active, total));
+        }
+        Ok(out)
+    }
+
+    pub fn find_agg_profile_id_by_token(&self, token: &str) -> rusqlite::Result<Option<i64>> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.query_row(
+            "SELECT id FROM agg_profiles WHERE token = ?1",
+            [token.trim().to_ascii_lowercase()],
+            |row| row.get(0),
+        )
+        .optional()
     }
 
     /// Public short link generation is stable for an unchanged conversion:

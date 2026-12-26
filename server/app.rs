@@ -8,7 +8,7 @@ use axum::extract::{ConnectInfo, State};
 use axum::http::{header, HeaderMap, HeaderName, HeaderValue, Method, Request, StatusCode};
 use axum::middleware::{Next, map_response};
 use axum::response::{IntoResponse, Redirect, Response};
-use axum::routing::{get, patch, post, put};
+use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 use tokio::sync::broadcast;
 
@@ -2016,10 +2016,46 @@ async fn public_fallback_handler(
             }
         };
         let (target_path, target_query) = split_target_path(&link.target_path);
+        let client_ip = public_client_ip(&state, &settings, &headers, addr);
+        if let Some(raw_token) = target_path.strip_prefix("/agg/") {
+            if !settings.public_aggregation_enabled
+                || raw_token.is_empty()
+                || raw_token.contains('/')
+            {
+                return public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state);
+            }
+            let explicit =
+                explicit_agg_format_param(target_query).or_else(|| explicit_agg_format_param(&query_raw));
+            let ua = headers
+                .get(header::USER_AGENT)
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or("");
+            let output_format = crate::aggregation::resolve_output_format(explicit.as_deref(), Some(ua));
+            return match crate::aggregation::serve_profile_by_token_logged(
+                &state.db,
+                raw_token,
+                output_format,
+                settings.agg_default_refresh_minutes,
+                now,
+                &client_ip,
+                ua,
+                "short_link",
+                &code,
+                "",
+            ) {
+                Ok(Some(output)) => build_agg_public_response(output, method == Method::HEAD),
+                Ok(None) => public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state),
+                Err(_) => public_error_response(
+                    &method,
+                    &headers,
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    &state,
+                ),
+            };
+        }
         if target_path != "/sub" {
             return public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state);
         }
-        let client_ip = public_client_ip(&state, &settings, &headers, addr);
         // /d aliases are read-only GET/HEAD; never buffer client bodies.
         return handle_guarded_short_link(
             &state,
@@ -2046,55 +2082,27 @@ async fn public_fallback_handler(
                 .insert(header::ALLOW, HeaderValue::from_static("GET,HEAD"));
             return res;
         }
-        let mut explicit_target: Option<String> = None;
-        let mut explicit_format: Option<String> = None;
-        for (k, v) in url::form_urlencoded::parse(query_raw.as_bytes()) {
-            if k.eq_ignore_ascii_case("target") && explicit_target.is_none() {
-                explicit_target = Some(v.into_owned());
-            } else if k.eq_ignore_ascii_case("format") && explicit_format.is_none() {
-                explicit_format = Some(v.into_owned());
-            }
-        }
-        let explicit = explicit_target.or(explicit_format);
+        let explicit = explicit_agg_format_param(&query_raw);
         let ua = headers
             .get(header::USER_AGENT)
-            .and_then(|value| value.to_str().ok());
-        let output_format = crate::aggregation::resolve_output_format(explicit.as_deref(), ua);
-        let default_refresh = state.get_settings().agg_default_refresh_minutes;
-        return match crate::aggregation::serve_profile_by_token_with_format(
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("");
+        let output_format = crate::aggregation::resolve_output_format(explicit.as_deref(), Some(ua));
+        let settings = state.get_settings();
+        let client_ip = public_client_ip(&state, &settings, &headers, addr);
+        return match crate::aggregation::serve_profile_by_token_logged(
             &state.db,
             raw_token,
             output_format,
-            default_refresh,
+            settings.agg_default_refresh_minutes,
             now_ms(),
+            &client_ip,
+            ua,
+            "direct",
+            "",
+            "",
         ) {
-            Ok(Some(output)) => {
-                let mut res = body_response(
-                    StatusCode::OK,
-                    output.content_type,
-                    output.body,
-                    method == Method::HEAD,
-                    "no-store",
-                );
-                res.headers_mut()
-                    .insert(header::VARY, HeaderValue::from_static("User-Agent"));
-                if let Ok(value) =
-                    HeaderValue::from_str(&format!("attachment; filename=\"{}\"", output.filename))
-                {
-                    res.headers_mut().insert(header::CONTENT_DISPOSITION, value);
-                }
-                if let Some(userinfo) = output.userinfo.as_deref()
-                    && let Ok(value) = HeaderValue::from_str(userinfo)
-                {
-                    res.headers_mut().insert("subscription-userinfo", value);
-                }
-                if let Ok(value) =
-                    HeaderValue::from_str(&output.update_interval_hours.to_string())
-                {
-                    res.headers_mut().insert("profile-update-interval", value);
-                }
-                res
-            }
+            Ok(Some(output)) => build_agg_public_response(output, method == Method::HEAD),
             Ok(None) => public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state),
             Err(_) => public_error_response(&method, &headers, StatusCode::INTERNAL_SERVER_ERROR, &state),
         };
@@ -2234,6 +2242,45 @@ async fn public_service_gate(
         return public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state);
     }
     next.run(req).await
+}
+
+fn build_agg_public_response(output: crate::aggregation::PublicProfileOutput, is_head: bool) -> Response {
+    let mut res = body_response(
+        StatusCode::OK,
+        output.content_type,
+        output.body,
+        is_head,
+        "no-store",
+    );
+    res.headers_mut()
+        .insert(header::VARY, HeaderValue::from_static("User-Agent"));
+    if let Ok(value) =
+        HeaderValue::from_str(&format!("attachment; filename=\"{}\"", output.filename))
+    {
+        res.headers_mut().insert(header::CONTENT_DISPOSITION, value);
+    }
+    if let Some(userinfo) = output.userinfo.as_deref()
+        && let Ok(value) = HeaderValue::from_str(userinfo)
+    {
+        res.headers_mut().insert("subscription-userinfo", value);
+    }
+    if let Ok(value) = HeaderValue::from_str(&output.update_interval_hours.to_string()) {
+        res.headers_mut().insert("profile-update-interval", value);
+    }
+    res
+}
+
+fn explicit_agg_format_param(query_raw: &str) -> Option<String> {
+    let mut explicit_target: Option<String> = None;
+    let mut explicit_format: Option<String> = None;
+    for (k, v) in url::form_urlencoded::parse(query_raw.as_bytes()) {
+        if k.eq_ignore_ascii_case("target") && explicit_target.is_none() {
+            explicit_target = Some(v.into_owned());
+        } else if k.eq_ignore_ascii_case("format") && explicit_format.is_none() {
+            explicit_format = Some(v.into_owned());
+        }
+    }
+    explicit_target.or(explicit_format)
 }
 
 /// Public entrypoint router: converter UI/assets, /d short links, guarded
@@ -2566,6 +2613,19 @@ pub fn build_admin_router(state: AppState) -> Router {
         .route(
             "/api/admin/aggregation/profiles/{id}/nodes",
             get(crate::aggregation::profile_nodes_handler),
+        )
+        .route(
+            "/api/admin/aggregation/profiles/{id}/stats",
+            get(crate::aggregation::profile_stats_handler),
+        )
+        .route(
+            "/api/admin/aggregation/profiles/{id}/logs",
+            get(crate::aggregation::profile_logs_handler)
+                .delete(crate::aggregation::clear_profile_logs_handler),
+        )
+        .route(
+            "/api/admin/aggregation/profiles/{id}/short-links",
+            delete(crate::aggregation::clear_profile_short_links_handler),
         )
         .route(
             "/api/admin/aggregation/profiles/{id}/reset-token",
@@ -9779,6 +9839,163 @@ rules:
                 .status(),
             StatusCode::OK
         );
+
+        // Save default rule URL on profile and verify response exposes it.
+        let patched_profile: serde_json::Value = auth(
+            client.patch(format!("{admin_base}/api/admin/aggregation/profiles/{profile_id}")),
+        )
+        .json(&json!({ "ruleConfigUrl": "https://example.com/custom-rule.ini" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(
+            patched_profile["ruleConfigUrl"],
+            "https://example.com/custom-rule.ini"
+        );
+
+        // Create an admin short link targeting /agg/<new_token> directly and fetch via /d/<code>.
+        let agg_short_resp = auth(client.post(format!("{admin_base}/api/admin/short-links")))
+            .json(&json!({
+                "targetPath": format!("/agg/{new_token}"),
+                "note": "E2E 短链"
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(agg_short_resp.status(), StatusCode::CREATED);
+        let agg_short: serde_json::Value = agg_short_resp.json().await.unwrap();
+        let agg_short_code = agg_short["code"].as_str().unwrap().to_string();
+        let via_short = client
+            .get(format!("{public_base}/d/{agg_short_code}"))
+            .header("user-agent", "sing-box/1.11.0")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(via_short.status(), StatusCode::OK);
+        assert_eq!(
+            via_short.headers().get("content-type").unwrap().to_str().unwrap(),
+            "application/json; charset=utf-8"
+        );
+
+        // Stats endpoint reports issued links (1 direct + 1 active short link) and usage totals.
+        let stats_resp: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/aggregation/profiles/{profile_id}/stats")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(stats_resp["issuedLinkCount"], 2);
+        assert_eq!(stats_resp["activeShortLinkCount"], 1);
+        assert_eq!(stats_resp["totalShortLinkCount"], 1);
+        assert!(stats_resp["totalAccessCount"].as_i64().unwrap() >= 2);
+        assert!(stats_resp["uniqueIpsTotal"].as_i64().unwrap() >= 1);
+        assert_eq!(stats_resp["shortLinks"][0]["code"], agg_short_code);
+
+        // Logs endpoint records exact access entries including short-link pull.
+        let logs_resp: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/aggregation/profiles/{profile_id}/logs?via=short_link")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(logs_resp["total"], 1);
+        assert_eq!(logs_resp["items"][0]["via"], "short_link");
+        assert_eq!(logs_resp["items"][0]["shortCode"], agg_short_code);
+        assert_eq!(logs_resp["items"][0]["format"], "singbox");
+        assert!(logs_resp["items"][0]["ts"].as_i64().unwrap() > 0);
+
+        let cleared: serde_json::Value = auth(
+            client.delete(format!("{admin_base}/api/admin/aggregation/profiles/{profile_id}/logs")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(cleared["ok"], true);
+        let logs_after: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/aggregation/profiles/{profile_id}/logs")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(logs_after["total"], 0);
+
+        // Saving a site-local /__sg/rules/... rule URL must succeed.
+        let local_rule_patch: serde_json::Value = auth(
+            client.patch(format!("{admin_base}/api/admin/aggregation/profiles/{profile_id}")),
+        )
+        .json(&json!({ "ruleConfigUrl": "/__sg/rules/subgate-default.ini" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(
+            local_rule_patch["ruleConfigUrl"],
+            "/__sg/rules/subgate-default.ini"
+        );
+
+        // Resetting profile token disables existing short links so dead links stop counting as active.
+        let reset_again: serde_json::Value = auth(
+            client.post(format!("{admin_base}/api/admin/aggregation/profiles/{profile_id}/reset-token")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        let new_token = reset_again["token"].as_str().unwrap().to_string();
+        let stats_after_reset: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/aggregation/profiles/{profile_id}/stats")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(stats_after_reset["activeShortLinkCount"], 0);
+        assert_eq!(stats_after_reset["totalShortLinkCount"], 1);
+        assert_eq!(stats_after_reset["issuedLinkCount"], 1);
+
+        // Bulk short-link revocation removes all issued short links for the profile.
+        let revoked_all: serde_json::Value = auth(
+            client.delete(format!("{admin_base}/api/admin/aggregation/profiles/{profile_id}/short-links")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(revoked_all["ok"], true);
+        assert_eq!(revoked_all["deleted"], 1);
+        let stats_after_revoke: serde_json::Value = auth(
+            client.get(format!("{admin_base}/api/admin/aggregation/profiles/{profile_id}/stats")),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(stats_after_revoke["totalShortLinkCount"], 0);
 
         // Closing the public aggregation service makes every existing /agg link
         // return 404 (including OPTIONS); re-enabling restores access.

@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -36,7 +36,7 @@ const OBFS_PASSWORD_KEY: &str = concat!("obfs-", "pass", "word");
 
 const SOURCE_COLUMNS: &str = "id, name, url, user_agent, note, enabled, sort_order, last_fetch_at, last_status, last_error, format, node_count, upload, download, total, expire_at, nodes_json, created_at, updated_at, refresh_interval_minutes";
 const SOURCE_META_COLUMNS: &str = "id, name, url, user_agent, note, enabled, sort_order, last_fetch_at, last_status, last_error, format, node_count, upload, download, total, expire_at, created_at, updated_at, refresh_interval_minutes";
-const PROFILE_COLUMNS: &str = "id, name, description, token, enabled, sort_order, source_ids_json, include_keywords, exclude_keywords, region_groups, prefix_source_name, dedup_nodes, node_sort, last_access_at, access_count, created_at, updated_at";
+const PROFILE_COLUMNS: &str = "id, name, description, token, enabled, sort_order, source_ids_json, include_keywords, exclude_keywords, region_groups, prefix_source_name, dedup_nodes, node_sort, rule_config_url, last_access_at, access_count, created_at, updated_at";
 
 const MAX_CONCURRENT_REFRESHES: usize = 8;
 const MAX_CONCURRENT_BG_REFRESHES: usize = 6;
@@ -117,6 +117,7 @@ pub struct AggProfileRow {
     pub prefix_source_name: bool,
     pub dedup_nodes: bool,
     pub node_sort: String,
+    pub rule_config_url: String,
     pub last_access_at: Option<i64>,
     pub access_count: i64,
     pub created_at: i64,
@@ -145,6 +146,15 @@ impl OutputFormat {
             Self::Clash => "yaml",
             Self::SingBox => "json",
             Self::Base64 | Self::Uri => "txt",
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Clash => "clash",
+            Self::SingBox => "singbox",
+            Self::Base64 => "base64",
+            Self::Uri => "uri",
         }
     }
 }
@@ -193,6 +203,7 @@ pub fn resolve_output_format(explicit: Option<&str>, user_agent: Option<&str>) -
 }
 
 pub struct PublicProfileOutput {
+    pub node_count: usize,
     pub body: String,
     pub filename: String,
     pub content_type: &'static str,
@@ -211,6 +222,7 @@ struct CachedOutput {
     filename: String,
     userinfo: Option<String>,
     update_interval_hours: i64,
+    node_count: usize,
 }
 
 #[derive(Default)]
@@ -520,11 +532,39 @@ fn map_profile_row(row: &Row<'_>) -> rusqlite::Result<AggProfileRow> {
         prefix_source_name: row.get::<_, i64>(10)? != 0,
         dedup_nodes: row.get::<_, i64>(11)? != 0,
         node_sort: normalize_node_sort(&node_sort).to_string(),
-        last_access_at: row.get(13)?,
-        access_count: row.get(14)?,
-        created_at: row.get(15)?,
-        updated_at: row.get(16)?,
+        rule_config_url: row.get(13)?,
+        last_access_at: row.get(14)?,
+        access_count: row.get(15)?,
+        created_at: row.get(16)?,
+        updated_at: row.get(17)?,
     })
+}
+
+fn sanitize_rule_config_url(raw: Option<&str>) -> Result<String, String> {
+    let trimmed = raw.unwrap_or("").trim();
+    if trimmed.is_empty() {
+        return Ok(String::new());
+    }
+    if trimmed.len() > 2048 {
+        return Err("规则链接过长（最多 2048 个字符）".into());
+    }
+    if trimmed
+        .chars()
+        .any(|ch| ch.is_control() || ch.is_whitespace())
+    {
+        return Err("规则链接不能包含空白或控制字符".into());
+    }
+    if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        let parsed = Url::parse(trimmed).map_err(|_| "规则链接格式不正确".to_string())?;
+        if parsed.host_str().is_none() {
+            return Err("规则链接格式不正确".into());
+        }
+        return Ok(trimmed.to_string());
+    }
+    if trimmed.starts_with("/__sg/rules/") || trimmed.starts_with("/rules/") {
+        return Ok(trimmed.to_string());
+    }
+    Err("规则链接需以 http://、https:// 或 /__sg/rules/ 开头".into())
 }
 
 fn normalize_node_sort(raw: &str) -> &'static str {
@@ -836,6 +876,7 @@ fn insert_profile_conn(
     prefix_source_name: bool,
     dedup_nodes: bool,
     node_sort: &str,
+    rule_config_url: &str,
     enabled: bool,
     now: i64,
 ) -> rusqlite::Result<AggProfileRow> {
@@ -843,7 +884,7 @@ fn insert_profile_conn(
     let sort_order = next_sort_order(conn, "agg_profiles")?;
     let source_ids_json = serde_json::to_string(source_ids).unwrap_or_else(|_| "[]".into());
     conn.execute(
-        "INSERT INTO agg_profiles (name, description, token, enabled, sort_order, source_ids_json, include_keywords, exclude_keywords, region_groups, prefix_source_name, dedup_nodes, node_sort, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+        "INSERT INTO agg_profiles (name, description, token, enabled, sort_order, source_ids_json, include_keywords, exclude_keywords, region_groups, prefix_source_name, dedup_nodes, node_sort, rule_config_url, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
         params![
             name,
             description,
@@ -857,6 +898,7 @@ fn insert_profile_conn(
             if prefix_source_name { 1 } else { 0 },
             if dedup_nodes { 1 } else { 0 },
             normalize_node_sort(node_sort),
+            rule_config_url,
             now,
             now
         ],
@@ -874,7 +916,7 @@ fn update_profile_conn(
     let source_ids_json =
         serde_json::to_string(&row.source_ids).unwrap_or_else(|_| "[]".into());
     conn.execute(
-        "UPDATE agg_profiles SET name = ?1, description = ?2, enabled = ?3, source_ids_json = ?4, include_keywords = ?5, exclude_keywords = ?6, region_groups = ?7, prefix_source_name = ?8, dedup_nodes = ?9, node_sort = ?10, updated_at = ?11 WHERE id = ?12",
+        "UPDATE agg_profiles SET name = ?1, description = ?2, enabled = ?3, source_ids_json = ?4, include_keywords = ?5, exclude_keywords = ?6, region_groups = ?7, prefix_source_name = ?8, dedup_nodes = ?9, node_sort = ?10, rule_config_url = ?11, updated_at = ?12 WHERE id = ?13",
         params![
             row.name,
             row.description,
@@ -886,6 +928,7 @@ fn update_profile_conn(
             if row.prefix_source_name { 1 } else { 0 },
             if row.dedup_nodes { 1 } else { 0 },
             normalize_node_sort(&row.node_sort),
+            row.rule_config_url,
             now,
             row.id
         ],
@@ -920,12 +963,22 @@ fn reset_profile_token_conn(
     if changed == 0 {
         return Ok(None);
     }
+    // Disable short links bound to the old token so dead links stop counting as issued.
+    let _ = conn.execute(
+        "UPDATE short_links SET enabled = 0, updated_at = ?1 WHERE agg_profile_id = ?2 AND enabled = 1",
+        params![now, id],
+    );
     get_profile_conn(conn, id)
 }
 
 fn delete_profile_conn(conn: &Connection, id: i64) -> rusqlite::Result<bool> {
     let changed = conn.execute("DELETE FROM agg_profiles WHERE id = ?1", [id])? > 0;
     if changed {
+        let _ = conn.execute("DELETE FROM agg_access_logs WHERE profile_id = ?1", [id]);
+        let _ = conn.execute(
+            "UPDATE short_links SET agg_profile_id = NULL WHERE agg_profile_id = ?1",
+            [id],
+        );
         bump_mutation_gen();
     }
     Ok(changed)
@@ -3017,12 +3070,28 @@ fn profile_source_count(profile: &AggProfileRow, sources_meta: &[AggSourceRow]) 
         .count()
 }
 
+fn profile_short_link_counts(db: &GuardDatabase, profile_id: i64, now: i64) -> (i64, i64) {
+    db.list_short_links_by_agg_profile(profile_id)
+        .map(|links| {
+            let total = links.len() as i64;
+            let active = links
+                .iter()
+                .filter(|link| link.enabled && link.expires_at > now)
+                .count() as i64;
+            (active, total)
+        })
+        .unwrap_or((0, 0))
+}
+
 fn profile_view(
     profile: &AggProfileRow,
     sources_meta: &[AggSourceRow],
     summary: &ProfileSummary,
+    short_counts: (i64, i64),
 ) -> Value {
     let source_count = profile_source_count(profile, sources_meta);
+    let (active_short_links, total_short_links) = short_counts;
+    let issued_link_count = i64::from(profile.enabled) + active_short_links;
     let groups: Vec<Value> = if profile.region_groups {
         summary
             .groups
@@ -3048,8 +3117,12 @@ fn profile_view(
         "prefixSourceName": profile.prefix_source_name,
         "dedupNodes": profile.dedup_nodes,
         "nodeSort": profile.node_sort,
+        "ruleConfigUrl": profile.rule_config_url,
         "nodeCount": summary.node_count,
         "groups": groups,
+        "shortLinkCount": total_short_links,
+        "activeShortLinkCount": active_short_links,
+        "issuedLinkCount": issued_link_count,
         "lastAccessAt": profile.last_access_at,
         "accessCount": profile.access_count,
         "createdAt": profile.created_at,
@@ -3208,6 +3281,7 @@ fn cached_profile_output(
     };
     if let Some(output) = cached {
         return Ok(PublicProfileOutput {
+            node_count: output.node_count,
             body: output.body.clone(),
             filename: output.filename.clone(),
             content_type: format.content_type(),
@@ -3230,6 +3304,7 @@ fn cached_profile_output(
         OutputFormat::Base64 => encode_base64_standard(build_uri_lines(&built).as_bytes()),
     };
     let summary = profile_summary_from_built(&built);
+    let node_count = summary.node_count;
     let filename = profile_filename(&profile.name, format);
     let active_sources: Vec<&AggSourceRow> = profile
         .source_ids
@@ -3259,12 +3334,14 @@ fn cached_profile_output(
                     filename: filename.clone(),
                     userinfo: userinfo.clone(),
                     update_interval_hours,
+                    node_count,
                 }),
             );
         }
         prune_profile_cache(&mut cache);
     }
     Ok(PublicProfileOutput {
+        node_count,
         body,
         filename,
         content_type: format.content_type(),
@@ -3314,6 +3391,7 @@ pub struct ProfileInput {
     pub prefix_source_name: Option<bool>,
     pub dedup_nodes: Option<bool>,
     pub node_sort: Option<String>,
+    pub rule_config_url: Option<String>,
     pub enabled: Option<bool>,
 }
 
@@ -3917,6 +3995,7 @@ pub async fn preview_profile_handler(
         prefix_source_name: input.prefix_source_name.unwrap_or(false),
         dedup_nodes: input.dedup_nodes.unwrap_or(false),
         node_sort: normalize_node_sort(input.node_sort.as_deref().unwrap_or("default")).to_string(),
+        rule_config_url: String::new(),
         last_access_at: None,
         access_count: 0,
         created_at: 0,
@@ -3957,13 +4036,17 @@ pub async fn list_profiles_handler(State(state): State<AppState>, headers: Heade
     }
     let db: &GuardDatabase = &state.db;
     let sources = list_sources_meta(db).unwrap_or_default();
+    let short_counts = db.count_short_links_by_agg_profiles(now_ms()).unwrap_or_default();
     match list_profiles(db) {
         Ok(profiles) => {
             let summaries = batch_profile_summaries(db, &profiles, &sources);
             let items: Vec<Value> = profiles
                 .iter()
                 .zip(summaries.iter())
-                .map(|(profile, summary)| profile_view(profile, &sources, summary))
+                .map(|(profile, summary)| {
+                    let counts = short_counts.get(&profile.id).copied().unwrap_or((0, 0));
+                    profile_view(profile, &sources, summary, counts)
+                })
                 .collect();
             Json(json!({ "items": items })).into_response()
         }
@@ -4008,6 +4091,10 @@ pub async fn create_profile_handler(
     let prefix_source_name = input.prefix_source_name.unwrap_or(false);
     let dedup_nodes = input.dedup_nodes.unwrap_or(false);
     let node_sort = normalize_node_sort(input.node_sort.as_deref().unwrap_or("default"));
+    let rule_config_url = match sanitize_rule_config_url(input.rule_config_url.as_deref()) {
+        Ok(value) => value,
+        Err(message) => return api_error(StatusCode::BAD_REQUEST, &message),
+    };
     let enabled = input.enabled.unwrap_or(true);
     let now = now_ms();
     match state.db.with_conn(|conn| {
@@ -4022,6 +4109,7 @@ pub async fn create_profile_handler(
             prefix_source_name,
             dedup_nodes,
             node_sort,
+            &rule_config_url,
             enabled,
             now,
         )
@@ -4036,7 +4124,8 @@ pub async fn create_profile_handler(
                 &format!("sources={} regionGroups={}", profile.source_ids.len(), profile.region_groups),
             );
             let summary = cached_profile_summary(&state.db, &profile, &sources);
-            (StatusCode::CREATED, Json(profile_view(&profile, &sources, &summary))).into_response()
+            let counts = profile_short_link_counts(&state.db, profile.id, now);
+            (StatusCode::CREATED, Json(profile_view(&profile, &sources, &summary, counts))).into_response()
         }
         Err(err) => api_error(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -4099,6 +4188,12 @@ pub async fn update_profile_handler(
     if let Some(node_sort) = input.node_sort.as_deref() {
         next.node_sort = normalize_node_sort(node_sort).to_string();
     }
+    if let Some(rule_url) = input.rule_config_url.as_deref() {
+        match sanitize_rule_config_url(Some(rule_url)) {
+            Ok(value) => next.rule_config_url = value,
+            Err(message) => return api_error(StatusCode::BAD_REQUEST, &message),
+        }
+    }
     if let Some(enabled) = input.enabled {
         next.enabled = enabled;
     }
@@ -4107,6 +4202,7 @@ pub async fn update_profile_handler(
         Ok(profile) => {
             let sources = list_sources_meta(&state.db).unwrap_or_default();
             let summary = cached_profile_summary(&state.db, &profile, &sources);
+            let counts = profile_short_link_counts(&state.db, profile.id, now);
             crate::admin::audit(
                 &state,
                 Some(&headers),
@@ -4115,7 +4211,7 @@ pub async fn update_profile_handler(
                 &format!("#{} {}", profile.id, profile.name),
                 &format!("sources={} enabled={}", profile.source_ids.len(), profile.enabled),
             );
-            Json(profile_view(&profile, &sources, &summary)).into_response()
+            Json(profile_view(&profile, &sources, &summary, counts)).into_response()
         }
         Err(err) => api_error(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -4162,6 +4258,7 @@ pub async fn reset_profile_token_handler(
         Ok(Some(profile)) => {
             let sources = list_sources_meta(&state.db).unwrap_or_default();
             let summary = cached_profile_summary(&state.db, &profile, &sources);
+            let counts = profile_short_link_counts(&state.db, profile.id, now);
             crate::admin::audit(
                 &state,
                 Some(&headers),
@@ -4170,19 +4267,109 @@ pub async fn reset_profile_token_handler(
                 &format!("#{} {}", profile.id, profile.name),
                 "token reset",
             );
-            Json(profile_view(&profile, &sources, &summary)).into_response()
+            Json(profile_view(&profile, &sources, &summary, counts)).into_response()
         }
         Ok(None) => api_error(StatusCode::NOT_FOUND, "聚合分组不存在"),
         Err(err) => api_error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
     }
 }
 
-pub fn serve_profile_by_token_with_format(
+pub struct AggAccessLogInput<'a> {
+    pub client_ip: &'a str,
+    pub user_agent: &'a str,
+    pub format: &'a str,
+    pub via: &'a str,
+    pub short_code: &'a str,
+    pub rule_url: &'a str,
+    pub node_count: usize,
+    pub status: u16,
+    pub ts: i64,
+}
+
+const MAX_AGG_ACCESS_LOGS_PER_PROFILE: i64 = 500;
+
+fn truncate_chars(raw: &str, max_chars: usize) -> String {
+    raw.trim().chars().take(max_chars).collect()
+}
+
+fn insert_agg_access_log_conn(
+    conn: &Connection,
+    profile_id: i64,
+    log: &AggAccessLogInput<'_>,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO agg_access_logs (profile_id, ts, client_ip, user_agent, format, via, short_code, rule_url, node_count, status)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        params![
+            profile_id,
+            log.ts,
+            truncate_chars(log.client_ip, 96),
+            truncate_chars(log.user_agent, 320),
+            truncate_chars(log.format, 32),
+            truncate_chars(log.via, 24),
+            truncate_chars(log.short_code, 48),
+            truncate_chars(log.rule_url, 512),
+            log.node_count as i64,
+            log.status as i64,
+        ],
+    )?;
+    let _ = conn.execute(
+        "DELETE FROM agg_access_logs
+         WHERE profile_id = ?1
+           AND id NOT IN (
+             SELECT id FROM agg_access_logs
+             WHERE profile_id = ?1
+             ORDER BY ts DESC, id DESC
+             LIMIT ?2
+           )",
+        params![profile_id, MAX_AGG_ACCESS_LOGS_PER_PROFILE],
+    );
+    Ok(())
+}
+
+pub fn record_profile_access_by_token(
+    db: &GuardDatabase,
+    token: &str,
+    log: AggAccessLogInput<'_>,
+) {
+    let normalized = token.trim().to_ascii_lowercase();
+    if !valid_token(&normalized) {
+        return;
+    }
+    let _ = db.with_conn(|conn| {
+        let profile_id: Option<i64> = conn
+            .query_row(
+                "SELECT id FROM agg_profiles WHERE token = ?1",
+                [&normalized],
+                |row| row.get(0),
+            )
+            .ok();
+        let Some(profile_id) = profile_id else {
+            return Ok(());
+        };
+        conn.execute(
+            "UPDATE agg_profiles
+             SET last_access_at = MAX(COALESCE(last_access_at, 0), ?1),
+                 access_count = access_count + 1
+             WHERE id = ?2",
+            params![log.ts, profile_id],
+        )?;
+        insert_agg_access_log_conn(conn, profile_id, &log)
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn serve_profile_by_token_logged(
     db: &GuardDatabase,
     token: &str,
     format: OutputFormat,
     default_refresh_minutes: i64,
     now: i64,
+    client_ip: &str,
+    user_agent: &str,
+    via: &str,
+    short_code: &str,
+    rule_url: &str,
 ) -> Result<Option<PublicProfileOutput>, String> {
     let normalized = token.trim().to_ascii_lowercase();
     if !valid_token(&normalized) {
@@ -4205,14 +4392,32 @@ pub fn serve_profile_by_token_with_format(
         return Ok(None);
     };
     let output = cached_profile_output(db, &profile, &sources_meta, format, default_refresh_minutes)?;
-    db.with_conn(|conn| {
-        conn.execute(
-            "UPDATE agg_profiles SET last_access_at = ?1, access_count = access_count + 1 WHERE id = ?2",
-            params![now, profile.id],
-        )?;
-        Ok(())
-    })
-    .map_err(|err| err.to_string())?;
+    let skip_internal_subconverter =
+        via == "direct" && user_agent.to_ascii_lowercase().contains("subconverter");
+    if !skip_internal_subconverter {
+        let log = AggAccessLogInput {
+            client_ip,
+            user_agent,
+            format: format.as_str(),
+            via,
+            short_code,
+            rule_url,
+            node_count: output.node_count,
+            status: 200,
+            ts: now,
+        };
+        db.with_conn(|conn| {
+            conn.execute(
+                "UPDATE agg_profiles
+                 SET last_access_at = MAX(COALESCE(last_access_at, 0), ?1),
+                     access_count = access_count + 1
+                 WHERE id = ?2",
+                params![now, profile.id],
+            )?;
+            insert_agg_access_log_conn(conn, profile.id, &log)
+        })
+        .map_err(|err| err.to_string())?;
+    }
     Ok(Some(output))
 }
 
@@ -4222,8 +4427,341 @@ pub fn serve_profile_by_token(
     token: &str,
     now: i64,
 ) -> Result<Option<PublicProfileOutput>, String> {
-    serve_profile_by_token_with_format(db, token, OutputFormat::Clash, 360, now)
+    serve_profile_by_token_logged(
+        db,
+        token,
+        OutputFormat::Clash,
+        360,
+        now,
+        "",
+        "",
+        "direct",
+        "",
+        "",
+    )
 }
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileLogsQuery {
+    pub page: Option<i64>,
+    pub page_size: Option<i64>,
+    pub via: Option<String>,
+    pub query: Option<String>,
+}
+
+/// Howard Hinnant's civil_from_days: converts Unix seconds to (YYYY, MM, DD).
+fn ymd_from_unix_secs(unix_secs: i64) -> (i64, u32, u32) {
+    let z = unix_secs.div_euclid(86_400) + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = y + i64::from(m <= 2);
+    (year, m as u32, d as u32)
+}
+
+fn day_key_shanghai(ts_ms: i64) -> String {
+    let secs = ts_ms.div_euclid(1000) + 8 * 3600;
+    let (y, m, d) = ymd_from_unix_secs(secs);
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+pub async fn profile_stats_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Response {
+    if let Some(res) = crate::admin::require_auth(&headers, &state) {
+        return res;
+    }
+    let profile = match get_profile(&state.db, id) {
+        Ok(Some(row)) => row,
+        Ok(None) => return api_error(StatusCode::NOT_FOUND, "聚合分组不存在"),
+        Err(err) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
+    };
+    let now = now_ms();
+    let day_ms = 86_400_000_i64;
+    let since_24h = now - day_ms;
+    let since_7d = now - 7 * day_ms;
+    let masked = crate::star_gate::subscription_urls_masked(&state, &headers);
+
+    let mut short_links = state
+        .db
+        .list_short_links_by_agg_profile(id)
+        .unwrap_or_default();
+    let total_short_links = short_links.len() as i64;
+    let active_short_links = short_links
+        .iter()
+        .filter(|link| link.enabled && link.expires_at > now)
+        .count() as i64;
+    if masked {
+        for link in &mut short_links {
+            link.target_path = crate::secure_store::mask_url(&link.target_path);
+        }
+    }
+    let issued_link_count = i64::from(profile.enabled) + active_short_links;
+
+    let stats_result = state.db.with_conn(|conn| {
+        let access_24h: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM agg_access_logs WHERE profile_id = ?1 AND ts >= ?2",
+            params![id, since_24h],
+            |row| row.get(0),
+        )?;
+        let access_7d: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM agg_access_logs WHERE profile_id = ?1 AND ts >= ?2",
+            params![id, since_7d],
+            |row| row.get(0),
+        )?;
+        let unique_ips_7d: i64 = conn.query_row(
+            "SELECT COUNT(DISTINCT client_ip) FROM agg_access_logs WHERE profile_id = ?1 AND ts >= ?2 AND client_ip != ''",
+            params![id, since_7d],
+            |row| row.get(0),
+        )?;
+        let unique_ips_total: i64 = conn.query_row(
+            "SELECT COUNT(DISTINCT client_ip) FROM agg_access_logs WHERE profile_id = ?1 AND client_ip != ''",
+            [id],
+            |row| row.get(0),
+        )?;
+        let mut by_format = Vec::new();
+        {
+            let mut stmt = conn.prepare(
+                "SELECT CASE WHEN format = '' THEN 'auto' ELSE format END AS k, COUNT(*) AS c
+                 FROM agg_access_logs
+                 WHERE profile_id = ?1
+                 GROUP BY k
+                 ORDER BY c DESC, k ASC",
+            )?;
+            let rows = stmt.query_map([id], |row| {
+                Ok(json!({ "name": row.get::<_, String>(0)?, "count": row.get::<_, i64>(1)? }))
+            })?;
+            for row in rows {
+                by_format.push(row?);
+            }
+        }
+        let mut by_via = Vec::new();
+        {
+            let mut stmt = conn.prepare(
+                "SELECT CASE WHEN via = '' THEN 'direct' ELSE via END AS k, COUNT(*) AS c
+                 FROM agg_access_logs
+                 WHERE profile_id = ?1
+                 GROUP BY k
+                 ORDER BY c DESC, k ASC",
+            )?;
+            let rows = stmt.query_map([id], |row| {
+                Ok(json!({ "name": row.get::<_, String>(0)?, "count": row.get::<_, i64>(1)? }))
+            })?;
+            for row in rows {
+                by_via.push(row?);
+            }
+        }
+        let mut day_counts: HashMap<String, i64> = HashMap::new();
+        {
+            let mut stmt = conn.prepare(
+                "SELECT ts FROM agg_access_logs WHERE profile_id = ?1 AND ts >= ?2",
+            )?;
+            let rows = stmt.query_map(params![id, since_7d], |row| row.get::<_, i64>(0))?;
+            for row in rows {
+                let ts = row?;
+                *day_counts.entry(day_key_shanghai(ts)).or_default() += 1;
+            }
+        }
+        let mut daily_trend = Vec::with_capacity(7);
+        for offset in (0..7).rev() {
+            let key = day_key_shanghai(now - offset * day_ms);
+            let count = day_counts.get(&key).copied().unwrap_or(0);
+            daily_trend.push(json!({ "date": key, "count": count }));
+        }
+        Ok((
+            access_24h,
+            access_7d,
+            unique_ips_7d,
+            unique_ips_total,
+            by_format,
+            by_via,
+            daily_trend,
+        ))
+    });
+
+    match stats_result {
+        Ok((access_24h, access_7d, unique_ips_7d, unique_ips_total, by_format, by_via, daily_trend)) => {
+            Json(json!({
+                "profileId": profile.id,
+                "profileName": profile.name,
+                "directLink": format!("/agg/{}", profile.token),
+                "directLinkEnabled": profile.enabled,
+                "issuedLinkCount": issued_link_count,
+                "activeShortLinkCount": active_short_links,
+                "totalShortLinkCount": total_short_links,
+                "totalAccessCount": profile.access_count,
+                "lastAccessAt": profile.last_access_at,
+                "access24h": access_24h,
+                "access7d": access_7d,
+                "uniqueIps7d": unique_ips_7d,
+                "uniqueIpsTotal": unique_ips_total,
+                "byFormat": by_format,
+                "byVia": by_via,
+                "dailyTrend": daily_trend,
+                "shortLinks": short_links,
+            }))
+            .into_response()
+        }
+        Err(err) => api_error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
+    }
+}
+
+pub async fn profile_logs_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Query(q): Query<ProfileLogsQuery>,
+) -> Response {
+    if let Some(res) = crate::admin::require_auth(&headers, &state) {
+        return res;
+    }
+    match get_profile(&state.db, id) {
+        Ok(Some(_)) => {}
+        Ok(None) => return api_error(StatusCode::NOT_FOUND, "聚合分组不存在"),
+        Err(err) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
+    }
+    let page = q.page.unwrap_or(1).max(1);
+    let page_size = q.page_size.unwrap_or(30).clamp(1, 100);
+    let offset = (page - 1) * page_size;
+    let via_filter = q.via.unwrap_or_default().trim().to_ascii_lowercase();
+    let keyword = q.query.unwrap_or_default().trim().to_ascii_lowercase();
+    let like_pattern = format!("%{keyword}%");
+
+    let result = state.db.with_conn(|conn| {
+        let mut where_sql = String::from("profile_id = ?1");
+        let mut args: Vec<rusqlite::types::Value> = vec![id.into()];
+        if matches!(via_filter.as_str(), "direct" | "short_link" | "convert") {
+            args.push(via_filter.clone().into());
+            where_sql.push_str(&format!(" AND via = ?{}", args.len()));
+        }
+        if !keyword.is_empty() {
+            let idx = args.len() + 1;
+            args.push(like_pattern.clone().into());
+            where_sql.push_str(&format!(
+                " AND (LOWER(client_ip) LIKE ?{idx} OR LOWER(user_agent) LIKE ?{idx} OR LOWER(short_code) LIKE ?{idx} OR LOWER(format) LIKE ?{idx})"
+            ));
+        }
+        let total: i64 = conn.query_row(
+            &format!("SELECT COUNT(*) FROM agg_access_logs WHERE {where_sql}"),
+            rusqlite::params_from_iter(args.iter().cloned()),
+            |row| row.get(0),
+        )?;
+        let mut query_args = args;
+        let limit_idx = query_args.len() + 1;
+        let offset_idx = query_args.len() + 2;
+        query_args.push(page_size.into());
+        query_args.push(offset.into());
+        let mut stmt = conn.prepare(&format!(
+            "SELECT id, profile_id, ts, client_ip, user_agent, format, via, short_code, rule_url, node_count, status
+             FROM agg_access_logs
+             WHERE {where_sql}
+             ORDER BY ts DESC, id DESC
+             LIMIT ?{limit_idx} OFFSET ?{offset_idx}"
+        ))?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(query_args), |row| {
+            Ok(json!({
+                "id": row.get::<_, i64>(0)?,
+                "profileId": row.get::<_, i64>(1)?,
+                "ts": row.get::<_, i64>(2)?,
+                "clientIp": row.get::<_, String>(3)?,
+                "userAgent": row.get::<_, String>(4)?,
+                "format": row.get::<_, String>(5)?,
+                "via": row.get::<_, String>(6)?,
+                "shortCode": row.get::<_, String>(7)?,
+                "ruleUrl": row.get::<_, String>(8)?,
+                "nodeCount": row.get::<_, i64>(9)?,
+                "status": row.get::<_, i64>(10)?,
+            }))
+        })?;
+        let items: rusqlite::Result<Vec<Value>> = rows.collect();
+        Ok((items?, total))
+    });
+
+    match result {
+        Ok((items, total)) => Json(json!({
+            "items": items,
+            "total": total,
+            "page": page,
+            "pageSize": page_size,
+        }))
+        .into_response(),
+        Err(err) => api_error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
+    }
+}
+
+pub async fn clear_profile_logs_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Response {
+    if let Some(res) = crate::admin::require_auth(&headers, &state) {
+        return res;
+    }
+    let profile = match get_profile(&state.db, id) {
+        Ok(Some(row)) => row,
+        Ok(None) => return api_error(StatusCode::NOT_FOUND, "聚合分组不存在"),
+        Err(err) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
+    };
+    match state.db.with_conn(|conn| {
+        let deleted = conn.execute("DELETE FROM agg_access_logs WHERE profile_id = ?1", [id])?;
+        Ok(deleted as i64)
+    }) {
+        Ok(deleted) => {
+            crate::admin::audit(
+                &state,
+                Some(&headers),
+                "",
+                "aggregation.profile.clear_logs",
+                &format!("#{} {}", profile.id, profile.name),
+                &format!("deleted={deleted}"),
+            );
+            Json(json!({ "ok": true, "deleted": deleted })).into_response()
+        }
+        Err(err) => api_error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
+    }
+}
+
+pub async fn clear_profile_short_links_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Response {
+    if let Some(res) = crate::admin::require_auth(&headers, &state) {
+        return res;
+    }
+    let profile = match get_profile(&state.db, id) {
+        Ok(Some(row)) => row,
+        Ok(None) => return api_error(StatusCode::NOT_FOUND, "聚合分组不存在"),
+        Err(err) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
+    };
+    match state.db.with_conn(|conn| {
+        let deleted = conn.execute("DELETE FROM short_links WHERE agg_profile_id = ?1", [id])?;
+        Ok(deleted as i64)
+    }) {
+        Ok(deleted) => {
+            crate::admin::audit(
+                &state,
+                Some(&headers),
+                "",
+                "aggregation.profile.clear_short_links",
+                &format!("#{} {}", profile.id, profile.name),
+                &format!("deleted={deleted}"),
+            );
+            Json(json!({ "ok": true, "deleted": deleted })).into_response()
+        }
+        Err(err) => api_error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
+    }
+}
+
+
 
 fn normalize_source_refresh_minutes(value: Option<i64>, current: i64) -> Result<i64, String> {
     match value {
@@ -4395,6 +4933,7 @@ mod tests {
             prefix_source_name: false,
             dedup_nodes: false,
             node_sort: "default".into(),
+            rule_config_url: String::new(),
             last_access_at: None,
             access_count: 0,
             created_at: 1,
@@ -4417,7 +4956,7 @@ mod tests {
         .unwrap();
         let profile = db
             .with_conn(|conn| {
-                insert_profile_conn(conn, "分组", "", &[source.id], "", "", true, false, false, "default", true, 3)
+                insert_profile_conn(conn, "分组", "", &[source.id], "", "", true, false, false, "default", "", true, 3)
             })
             .unwrap();
         let first = serve_profile_by_token(&db, &profile.token, 10).unwrap().unwrap();
@@ -4584,7 +5123,7 @@ Connection: close
             .with_conn(|conn| insert_source_conn(conn, "机场A", "https://example.com/sub", "", "", true, 0, 1))
             .unwrap();
         let profile = db
-            .with_conn(|conn| insert_profile_conn(conn, "分组", "", &[source.id], "", "", true, false, false, "default", true, 1))
+            .with_conn(|conn| insert_profile_conn(conn, "分组", "", &[source.id], "", "", true, false, false, "default", "", true, 1))
             .unwrap();
         assert!(valid_token(&profile.token));
         assert_eq!(profile.token.len(), TOKEN_LEN);

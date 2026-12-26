@@ -3654,5 +3654,25 @@
   {
     "zh": "刷新状态锁异常",
     "en": "Refresh state lock error"
+  },
+  {
+    "zh": "聚合订阅令牌格式不正确",
+    "en": "Invalid aggregate subscription token format"
+  },
+  {
+    "zh": "规则链接过长（最多 2048 个字符）",
+    "en": "Rule URL is too long (maximum 2048 characters)"
+  },
+  {
+    "zh": "规则链接不能包含空白或控制字符",
+    "en": "Rule URL must not contain whitespace or control characters"
+  },
+  {
+    "zh": "规则链接格式不正确",
+    "en": "Invalid rule URL format"
+  },
+  {
+    "zh": "规则链接需以 http://、https:// 或 /__sg/rules/ 开头",
+    "en": "Rule URL must start with http://, https://, or /__sg/rules/"
   }
 ]

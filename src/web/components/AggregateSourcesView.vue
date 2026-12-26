@@ -380,7 +380,7 @@ async function submitForm() {
       "ok",
     );
     if (shouldTriggerFetch && saved.enabled) {
-      void refreshOne(saved, true);
+      void refreshOne(saved, false);
     }
   } catch (err) {
     formError.value = err instanceof Error ? err.message : t("保存订阅源失败");
@@ -643,6 +643,10 @@ async function confirmDelete() {
   try {
     await api.deleteAggSource(target.id);
     items.value = items.value.filter((row) => row.id !== target.id);
+    profiles.value = profiles.value.map((profile) => ({
+      ...profile,
+      sourceIds: profile.sourceIds.filter((sid) => sid !== target.id),
+    }));
     pendingDelete.value = null;
     emit("notify", t("已删除订阅源「{name}」", { name: target.name }), "ok");
   } catch (err) {
@@ -747,7 +751,13 @@ onBeforeUnmount(() => {
         <div class="w-[140px] shrink-0">
           <UiSelect v-model="sortMode" :options="sortOptions" :aria-label="t('排序方式')" />
         </div>
-        <UiButton variant="ghost" size="sm" class="shrink-0" @click="openDefaultSettings">
+        <UiButton
+          variant="ghost"
+          size="sm"
+          class="shrink-0"
+          :title="t('设置全局默认自动刷新间隔')"
+          @click="openDefaultSettings"
+        >
           <Clock class="h-3.5 w-3.5 text-ink-3" />
           {{ t("默认 {interval}", { interval: formatCompactInterval(defaultRefreshMinutes) }) }}
         </UiButton>

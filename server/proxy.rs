@@ -394,6 +394,35 @@ fn write_log(state: &AppState, meta: &RequestMeta<'_>, details: LogDetails) {
     }) {
         let _ = state.log_tx.send(log);
     }
+    if details.status_code < 500 && !meta.parsed.sub_urls.is_empty() {
+        let mut seen_tokens = std::collections::HashSet::new();
+        for sub_url in &meta.parsed.sub_urls {
+            if let Some(token) = crate::short_links::extract_direct_agg_token(sub_url)
+                && seen_tokens.insert(token.clone())
+            {
+                let via = if meta.short_code.is_some() {
+                    "short_link"
+                } else {
+                    "convert"
+                };
+                crate::aggregation::record_profile_access_by_token(
+                    &state.db,
+                    &token,
+                    crate::aggregation::AggAccessLogInput {
+                        client_ip: meta.client_ip,
+                        user_agent: meta.user_agent,
+                        format: &meta.parsed.target,
+                        via,
+                        short_code: meta.short_code.unwrap_or(""),
+                        rule_url: &meta.parsed.config_url,
+                        node_count: confirmed.node_count.unwrap_or(0) as usize,
+                        status: details.status_code,
+                        ts: meta.ts,
+                    },
+                );
+            }
+        }
+    }
     let _ = meta.query_raw;
 }
 

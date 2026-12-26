@@ -9,6 +9,7 @@ import type {
   RemoteConfigItem,
 } from "@shared/types";
 import {
+  BarChart3,
   Check,
   ChevronRight,
   CircleAlert,
@@ -17,7 +18,6 @@ import {
   Pencil,
   Plus,
   RefreshCw,
-  RotateCcw,
   Search,
   Server,
   Share2,
@@ -29,6 +29,7 @@ import { copyToClipboard } from "../clipboard";
 import { useCopyFeedback } from "../composables/useCopyFeedback";
 import AggExportDialog from "./AggExportDialog.vue";
 import AggNodesDialog from "./AggNodesDialog.vue";
+import AggProfileStatsDialog from "./AggProfileStatsDialog.vue";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import UiButton from "./ui/UiButton.vue";
@@ -62,8 +63,11 @@ const togglingProfileIds = reactive(new Set<number>());
 const search = ref("");
 const statusFilter = ref("all");
 
+const CUSTOM_RULE_VALUE = "__custom__";
+
 const formOpen = ref(false);
 const editing = ref<AggProfileView | null>(null);
+const formRuleMode = ref("");
 const form = reactive({
   name: "",
   description: "",
@@ -74,6 +78,7 @@ const form = reactive({
   prefixSourceName: false,
   dedupNodes: false,
   nodeSort: "default" as AggNodeSort,
+  ruleConfigUrl: "",
   enabled: true,
 });
 const formError = ref("");
@@ -96,7 +101,12 @@ const exportDialog = reactive({
   profile: null as AggProfileView | null,
 });
 
-const pendingAction = ref<{ kind: "delete" | "reset"; profile: AggProfileView } | null>(null);
+const statsDialog = reactive({
+  open: false,
+  profile: null as AggProfileView | null,
+});
+
+const pendingDelete = ref<AggProfileView | null>(null);
 const confirming = ref(false);
 
 const sourceMap = computed(() => new Map(sources.value.map((source) => [source.id, source])));
@@ -116,6 +126,7 @@ const summary = computed(() => {
     nodes: profiles.value.reduce((sum, item) => sum + (item.enabled ? item.nodeCount : 0), 0),
     sources: uniqueSources.size,
     access: profiles.value.reduce((sum, item) => sum + item.accessCount, 0),
+    issuedLinks: profiles.value.reduce((sum, item) => sum + item.issuedLinkCount, 0),
   };
 });
 
@@ -129,6 +140,15 @@ const sortOptions = computed(() => [
   { value: "default", label: t("按源顺序") },
   { value: "region", label: t("按地区排序") },
   { value: "name", label: t("按名称排序") },
+]);
+
+const ruleSelectOptions = computed(() => [
+  { value: "", label: t("不使用规则（直接输出聚合节点）") },
+  ...remoteConfigs.value.map((item) => ({
+    value: item.url,
+    label: item.group ? `${item.group} · ${item.label}` : item.label,
+  })),
+  { value: CUSTOM_RULE_VALUE, label: t("自定义规则链接") },
 ]);
 
 const filteredProfiles = computed(() => {
@@ -155,23 +175,12 @@ const baseHostLabel = computed(() => {
   }
 });
 
-const pendingTitle = computed(() =>
-  pendingAction.value?.kind === "reset" ? t("重置订阅链接") : t("删除聚合分组"),
-);
-const pendingMessage = computed(() => {
-  const action = pendingAction.value;
-  if (!action) return "";
-  if (action.kind === "reset") {
-    return t("重置后「{name}」的旧订阅链接立即失效，客户端需更换新链接。", {
-      name: action.profile.name,
-    });
-  }
-  return t("确认删除聚合分组「{name}」吗？订阅源不会被删除。", {
-    name: action.profile.name,
-  });
-});
-const pendingConfirmLabel = computed(() =>
-  pendingAction.value?.kind === "reset" ? t("重置链接") : t("删除分组"),
+const pendingDeleteMessage = computed(() =>
+  pendingDelete.value
+    ? t("确认删除聚合分组「{name}」吗？订阅源不会被删除。", {
+        name: pendingDelete.value.name,
+      })
+    : "",
 );
 
 async function load() {
@@ -195,6 +204,10 @@ async function load() {
       const fresh = profileRes.items.find((item) => item.id === exportDialog.profile!.id);
       if (fresh) exportDialog.profile = fresh;
     }
+    if (statsDialog.open && statsDialog.profile) {
+      const fresh = profileRes.items.find((item) => item.id === statsDialog.profile!.id);
+      if (fresh) statsDialog.profile = fresh;
+    }
   } catch (err) {
     emit(
       "notify",
@@ -209,8 +222,31 @@ async function load() {
   }
 }
 
+function ruleDisplayLabel(url: string): string {
+  const trimmed = url.trim();
+  if (!trimmed) return "";
+  const matched = remoteConfigs.value.find((item) => item.url === trimmed);
+  return matched ? matched.label : t("自定义规则");
+}
+
 function quickProfileUrl(profile: AggProfileView): string {
-  return normalizedBaseUrl.value ? `${normalizedBaseUrl.value}${profile.link}` : profile.link;
+  if (!normalizedBaseUrl.value) return profile.link;
+  const ruleUrl = (profile.ruleConfigUrl || "").trim();
+  if (ruleUrl && publicConvertEnabled.value) {
+    const resolvedRuleUrl = ruleUrl.startsWith("/")
+      ? `${normalizedBaseUrl.value}${ruleUrl}`
+      : ruleUrl;
+    const sourceAggUrl = `${normalizedBaseUrl.value}${profile.link}?target=base64`;
+    const params: Array<[string, string]> = [
+      ["target", "auto"],
+      ["url", sourceAggUrl],
+      ["config", resolvedRuleUrl],
+      ["emoji", "true"],
+      ["new_name", "true"],
+    ];
+    return `${normalizedBaseUrl.value}/sub?${params.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join("&")}`;
+  }
+  return `${normalizedBaseUrl.value}${profile.link}`;
 }
 
 function linkedSources(profile: AggProfileView): AggSourceView[] {
@@ -239,6 +275,11 @@ function nodeSortLabel(sort: AggNodeSort): string {
 function openExport(profile: AggProfileView) {
   exportDialog.profile = profile;
   exportDialog.open = true;
+}
+
+function openStats(profile: AggProfileView) {
+  statsDialog.profile = profile;
+  statsDialog.open = true;
 }
 
 function openNodes(profile: AggProfileView) {
@@ -374,6 +415,26 @@ watch(
   },
 );
 
+function syncFormRuleMode(url: string) {
+  const trimmed = url.trim();
+  if (!trimmed) {
+    formRuleMode.value = "";
+    return;
+  }
+  formRuleMode.value = remoteConfigs.value.some((item) => item.url === trimmed)
+    ? trimmed
+    : CUSTOM_RULE_VALUE;
+}
+
+function onFormRuleModeChange(mode: string) {
+  formRuleMode.value = mode;
+  if (mode === "") {
+    form.ruleConfigUrl = "";
+  } else if (mode !== CUSTOM_RULE_VALUE) {
+    form.ruleConfigUrl = mode;
+  }
+}
+
 function openCreate() {
   editing.value = null;
   Object.assign(form, {
@@ -386,8 +447,10 @@ function openCreate() {
     prefixSourceName: false,
     dedupNodes: false,
     nodeSort: "default",
+    ruleConfigUrl: "",
     enabled: true,
   });
+  syncFormRuleMode("");
   formError.value = "";
   previewData.value = null;
   formOpen.value = true;
@@ -406,8 +469,10 @@ function openEdit(profile: AggProfileView) {
     prefixSourceName: profile.prefixSourceName,
     dedupNodes: profile.dedupNodes,
     nodeSort: profile.nodeSort || "default",
+    ruleConfigUrl: profile.ruleConfigUrl || "",
     enabled: profile.enabled,
   });
+  syncFormRuleMode(profile.ruleConfigUrl || "");
   formError.value = "";
   previewData.value = null;
   formOpen.value = true;
@@ -449,6 +514,7 @@ async function submitForm() {
     prefixSourceName: form.prefixSourceName,
     dedupNodes: form.dedupNodes,
     nodeSort: form.nodeSort,
+    ruleConfigUrl: formRuleMode.value === "" ? "" : form.ruleConfigUrl.trim(),
     enabled: form.enabled,
   };
   saving.value = true;
@@ -485,26 +551,19 @@ async function copyQuickLink(profile: AggProfileView) {
   }
 }
 
-async function runPendingAction() {
-  const action = pendingAction.value;
-  if (!action || confirming.value) return;
+async function confirmDelete() {
+  const target = pendingDelete.value;
+  if (!target || confirming.value) return;
   confirming.value = true;
   try {
-    if (action.kind === "reset") {
-      const updated = await api.resetAggProfileToken(action.profile.id);
-      profiles.value = profiles.value.map((item) => (item.id === updated.id ? updated : item));
-      emit("notify", t("已重置「{name}」的订阅链接", { name: updated.name }), "ok");
-    } else {
-      await api.deleteAggProfile(action.profile.id);
-      profiles.value = profiles.value.filter((item) => item.id !== action.profile.id);
-      emit("notify", t("已删除聚合分组「{name}」", { name: action.profile.name }), "ok");
-    }
-    pendingAction.value = null;
+    await api.deleteAggProfile(target.id);
+    profiles.value = profiles.value.filter((item) => item.id !== target.id);
+    pendingDelete.value = null;
+    emit("notify", t("已删除聚合分组「{name}」", { name: target.name }), "ok");
   } catch (err) {
     emit(
       "notify",
-      t("{action}失败：{reason}", {
-        action: action.kind === "reset" ? t("重置链接") : t("删除分组"),
+      t("删除分组失败：{reason}", {
         reason: err instanceof Error ? err.message : t("未知错误"),
       }),
       "err",
@@ -551,7 +610,7 @@ onBeforeUnmount(() => {
             <div class="st-stat-cell">
               <p class="st-stat-label">{{ t("累计拉取") }}</p>
               <p class="st-stat-value">{{ summary.access }}</p>
-              <p class="st-stat-meta">{{ t("客户端请求次数") }}</p>
+              <p class="st-stat-meta">{{ t("已放出 {count} 个有效地址", { count: summary.issuedLinks }) }}</p>
             </div>
           </div>
         </section>
@@ -681,7 +740,13 @@ onBeforeUnmount(() => {
                 <div class="min-w-0">
                   <h3 class="truncate font-display text-[0.98rem] font-semibold text-ink">{{ profile.name }}</h3>
                   <p class="text-[11.5px] text-ink-3">
-                    {{ t("{sources} 个订阅源 · 拉取 {count} 次", { sources: profile.sourceIds.length, count: profile.accessCount }) }}
+                    {{
+                      t("{sources} 个订阅源 · 拉取 {count} 次 · 放出 {links} 个地址", {
+                        sources: profile.sourceIds.length,
+                        count: profile.accessCount,
+                        links: profile.issuedLinkCount,
+                      })
+                    }}
                   </p>
                 </div>
               </div>
@@ -714,6 +779,9 @@ onBeforeUnmount(() => {
                 <el-tag v-if="profile.prefixSourceName" class="st-pill st-pill--compact">{{ t("前缀") }}</el-tag>
                 <el-tag v-if="profile.dedupNodes" class="st-pill st-pill--compact st-pill--accent">{{ t("去重") }}</el-tag>
                 <el-tag v-if="nodeSortLabel(profile.nodeSort)" class="st-pill st-pill--compact">{{ nodeSortLabel(profile.nodeSort) }}</el-tag>
+                <el-tag v-if="profile.ruleConfigUrl" class="st-pill st-pill--compact st-pill--accent" :title="profile.ruleConfigUrl">
+                  {{ ruleDisplayLabel(profile.ruleConfigUrl) }}
+                </el-tag>
               </div>
             </div>
 
@@ -739,9 +807,11 @@ onBeforeUnmount(() => {
               <span v-if="profile.sourceIds.length === 0" class="text-[11px] text-warn">{{ t("未选订阅源") }}</span>
             </div>
 
-            <!-- Minimal quick-copy bar (only when public base URL is configured) -->
-            <div v-if="normalizedBaseUrl" class="st-agg-link-bar mt-3">
-              <span class="st-agg-auto-badge">{{ t("自动识别") }}</span>
+            <!-- Minimal quick-copy bar (only when enabled and public base URL is configured) -->
+            <div v-if="normalizedBaseUrl && profile.enabled" class="st-agg-link-bar mt-3">
+              <span class="st-agg-auto-badge">
+                {{ profile.ruleConfigUrl && publicConvertEnabled ? t("规则转换") : t("自动识别") }}
+              </span>
               <code class="mono min-w-0 flex-1 truncate text-[11.5px] text-ink-2" :title="quickProfileUrl(profile)">
                 {{ quickProfileUrl(profile) }}
               </code>
@@ -757,6 +827,9 @@ onBeforeUnmount(() => {
                 <Copy v-else class="h-3.5 w-3.5" />
               </button>
             </div>
+            <p v-else-if="normalizedBaseUrl && !profile.enabled" class="mt-3 text-[11.5px] text-ink-3">
+              {{ t("分组已停用，启用后恢复订阅访问") }}
+            </p>
           </div>
 
           <!-- Separated subtle footer -->
@@ -766,6 +839,15 @@ onBeforeUnmount(() => {
               {{ t("导出订阅") }}
             </UiButton>
             <div class="flex items-center gap-0.5">
+              <el-button
+                text
+                class="st-el-icon-btn"
+                :title="t('统计与日志')"
+                :aria-label="t('统计与日志')"
+                @click="openStats(profile)"
+              >
+                <BarChart3 class="h-3.5 w-3.5" />
+              </el-button>
               <el-button
                 text
                 class="st-el-icon-btn"
@@ -787,19 +869,10 @@ onBeforeUnmount(() => {
               </el-button>
               <el-button
                 text
-                class="st-el-icon-btn"
-                :title="t('重置链接')"
-                :aria-label="t('重置链接')"
-                @click="pendingAction = { kind: 'reset', profile }"
-              >
-                <RotateCcw class="h-3.5 w-3.5" />
-              </el-button>
-              <el-button
-                text
                 class="st-el-icon-btn text-danger hover:text-danger"
                 :title="t('删除')"
                 :aria-label="t('删除')"
-                @click="pendingAction = { kind: 'delete', profile }"
+                @click="pendingDelete = profile"
               >
                 <Trash2 class="h-3.5 w-3.5" />
               </el-button>
@@ -818,6 +891,17 @@ onBeforeUnmount(() => {
       :remote-configs="remoteConfigs"
       @update:open="(val) => (exportDialog.open = val)"
       @notify="(msg, tone) => emit('notify', msg, tone)"
+      @open-public-settings="(section) => emit('openPublicSettings', section)"
+      @short-link-created="load"
+    />
+
+    <AggProfileStatsDialog
+      :open="statsDialog.open"
+      :profile="statsDialog.profile"
+      :public-base-url="publicBaseUrl"
+      @update:open="(val) => (statsDialog.open = val)"
+      @notify="(msg, tone) => emit('notify', msg, tone)"
+      @changed="load"
       @open-public-settings="(section) => emit('openPublicSettings', section)"
     />
 
@@ -951,14 +1035,35 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div class="max-w-[220px]">
-          <label class="st-label">{{ t("节点排序") }}</label>
-          <UiSelect
-            :model-value="form.nodeSort"
-            :options="sortOptions"
-            :aria-label="t('节点排序')"
-            @update:model-value="(val) => (form.nodeSort = val === 'region' || val === 'name' ? val : 'default')"
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label class="st-label">{{ t("节点排序") }}</label>
+            <UiSelect
+              :model-value="form.nodeSort"
+              :options="sortOptions"
+              :aria-label="t('节点排序')"
+              @update:model-value="(val) => (form.nodeSort = val === 'region' || val === 'name' ? val : 'default')"
+            />
+          </div>
+          <div>
+            <label class="st-label">{{ t("默认分流规则（可选）") }}</label>
+            <UiSelect
+              :model-value="formRuleMode"
+              :options="ruleSelectOptions"
+              :aria-label="t('默认分流规则')"
+              @update:model-value="onFormRuleModeChange"
+            />
+          </div>
+        </div>
+        <div v-if="formRuleMode === CUSTOM_RULE_VALUE">
+          <label class="st-label">{{ t("自定义规则链接") }}</label>
+          <el-input
+            v-model="form.ruleConfigUrl"
+            class="mono"
+            :placeholder="t('输入自定义规则链接，如 https://example.com/rules.ini')"
+            spellcheck="false"
           />
+          <p class="st-hint">{{ t("支持 http(s):// 规则链接或本站 /__sg/rules/ 路径；导出时仍可临时更换。") }}</p>
         </div>
 
         <!-- Live preview panel -->
@@ -1007,13 +1112,13 @@ onBeforeUnmount(() => {
     </UiDialog>
 
     <ConfirmDialog
-      :open="pendingAction !== null"
-      :title="pendingTitle"
-      :message="pendingMessage"
-      :confirm-label="pendingConfirmLabel"
+      :open="pendingDelete !== null"
+      :title="t('删除聚合分组')"
+      :message="pendingDeleteMessage"
+      :confirm-label="t('删除分组')"
       :loading="confirming"
-      @update:open="(value) => !value && (pendingAction = null)"
-      @confirm="runPendingAction"
+      @update:open="(value) => !value && (pendingDelete = null)"
+      @confirm="confirmDelete"
     />
   </div>
 </template>

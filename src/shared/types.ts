@@ -1298,8 +1298,12 @@ export interface AggProfileView {
   prefixSourceName: boolean;
   dedupNodes: boolean;
   nodeSort: AggNodeSort;
+  ruleConfigUrl: string;
   nodeCount: number;
   groups: AggProfileGroup[];
+  shortLinkCount: number;
+  activeShortLinkCount: number;
+  issuedLinkCount: number;
   lastAccessAt: number | null;
   accessCount: number;
   createdAt: number;
@@ -1320,7 +1324,54 @@ export interface AggProfileInput {
   prefixSourceName?: boolean;
   dedupNodes?: boolean;
   nodeSort?: AggNodeSort;
+  ruleConfigUrl?: string;
   enabled?: boolean;
+}
+
+export interface AggProfileAccessLog {
+  id: number;
+  profileId: number;
+  ts: number;
+  clientIp: string;
+  userAgent: string;
+  format: string;
+  via: "direct" | "short_link" | "convert" | string;
+  shortCode: string;
+  ruleUrl: string;
+  nodeCount: number;
+  status: number;
+}
+
+export interface AggProfileDailyTrendItem {
+  date: string;
+  count: number;
+}
+
+export interface AggProfileStatsResponse {
+  profileId: number;
+  profileName: string;
+  directLink: string;
+  directLinkEnabled: boolean;
+  issuedLinkCount: number;
+  activeShortLinkCount: number;
+  totalShortLinkCount: number;
+  totalAccessCount: number;
+  lastAccessAt: number | null;
+  access24h: number;
+  access7d: number;
+  uniqueIps7d: number;
+  uniqueIpsTotal: number;
+  byFormat: AggFacetItem[];
+  byVia: AggFacetItem[];
+  dailyTrend: AggProfileDailyTrendItem[];
+  shortLinks: ShortLinkRecord[];
+}
+
+export interface AggProfileLogsResponse {
+  items: AggProfileAccessLog[];
+  total: number;
+  page: number;
+  pageSize: number;
 }
 
 export interface AggNodeItem {

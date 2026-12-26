@@ -1,8 +1,10 @@
 import type {
   AggProfileInput,
   AggProfileListResponse,
+  AggProfileLogsResponse,
   AggProfileNodesResponse,
   AggProfilePreviewResponse,
+  AggProfileStatsResponse,
   AggProfileView,
   AggRefreshAllResponse,
   AggRefreshResult,
@@ -596,6 +598,29 @@ export const api = {
     }),
   aggProfileNodes: (id: number) =>
     request<AggProfileNodesResponse>(`/api/admin/aggregation/profiles/${id}/nodes`),
+  aggProfileStats: (id: number) =>
+    request<AggProfileStatsResponse>(`/api/admin/aggregation/profiles/${id}/stats`),
+  aggProfileLogs: (
+    id: number,
+    params: { page?: number; pageSize?: number; via?: string; query?: string } = {},
+  ) => {
+    const qs = new URLSearchParams();
+    if (params.page) qs.set("page", String(params.page));
+    if (params.pageSize) qs.set("pageSize", String(params.pageSize));
+    if (params.via) qs.set("via", params.via);
+    if (params.query) qs.set("query", params.query);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request<AggProfileLogsResponse>(`/api/admin/aggregation/profiles/${id}/logs${suffix}`);
+  },
+  clearAggProfileLogs: (id: number) =>
+    request<{ ok: boolean; deleted: number }>(`/api/admin/aggregation/profiles/${id}/logs`, {
+      method: "DELETE",
+    }),
+  clearAggProfileShortLinks: (id: number) =>
+    request<{ ok: boolean; deleted: number }>(
+      `/api/admin/aggregation/profiles/${id}/short-links`,
+      { method: "DELETE" },
+    ),
   previewAggProfile: (payload: AggProfileInput) =>
     request<AggProfilePreviewResponse>("/api/admin/aggregation/profiles/preview", {
       method: "POST",

@@ -20,8 +20,8 @@
 | `/sub` | GET / HEAD | 订阅转换入口，固定由本站网关转发 |
 | `/convert`、`/getprofile`、`/getruleset`、`/render`、`/sub2clashr`、`/surge2clash`、`/qx-rewrite`、`/qx-script` | GET | subconverter 兼容路径 |
 | `/version`、`/healthz` | GET | 本地生成的版本与健康检查 |
-| `/d/<code>` | GET / HEAD | 本站短链 |
-| `/agg/<token>` | GET / HEAD | 私有聚合订阅（默认按 User-Agent 自动判断 Clash YAML / Sing-Box JSON / Base64；支持 `?target=` / `?format=clash\|singbox\|base64\|uri`，返回汇总流量、`Profile-Update-Interval` 与 `Vary: User-Agent`） |
+| `/d/<code>` | GET / HEAD | 本站短链（公开创建仅支持 `/sub?...`；管理端创建的短链同时支持 `/agg/<token>[?target=...]`） |
+| `/agg/<token>` | GET / HEAD | 私有聚合订阅（默认按 User-Agent 自动判断 Clash YAML / Sing-Box JSON / Base64；支持 `?target=` / `?format=clash\|singbox\|base64\|uri`，支持配置默认规则或导出时自定义规则经 `/sub` 转换，返回汇总流量、`Profile-Update-Interval` 与 `Vary: User-Agent`，并记录订阅日志与放出地址统计） |
 | `/__sg/rules/<id>.ini` | GET / HEAD | 已发布规则的动态渲染（ETag / 304） |
 | `/__sg/f/<token>` | GET / HEAD | 节点脱敏回调（请求级假订阅，`no-store`） |
 | `/`、`/ui/*` | GET | 公开页（可在后台关闭） |
