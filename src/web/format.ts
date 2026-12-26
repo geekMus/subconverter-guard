@@ -109,7 +109,11 @@ function stripInternalConfig(url: string): string {
     } catch {
       // keep the raw value when it is not valid percent-encoding
     }
-    return !(value.includes("/__sg/") || value.includes("rules.subgate.invalid"));
+    return !(
+      value.includes("/__sg/") ||
+      value.includes("rules.subgate.invalid") ||
+      value.includes("hidden.invalid")
+    );
   });
   return kept.length > 0 ? `${base}?${kept.join("&")}` : (base ?? url);
 }

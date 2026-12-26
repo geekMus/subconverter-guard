@@ -276,6 +276,14 @@ function openCreate() {
   formOpen.value = true;
 }
 
+function sourceHostText(item: AggSourceView): string {
+  if (item.host) return item.host;
+  if (!item.url || item.url === HIDDEN_URL || isMaskedUrl(item.url)) {
+    return t("已隐藏（需完成 Star 验证）");
+  }
+  return t("未知域名");
+}
+
 function openEdit(item: AggSourceView) {
   editing.value = item;
   const masked = !item.url || isMaskedUrl(item.url) || item.url === HIDDEN_URL;
@@ -843,7 +851,7 @@ onBeforeUnmount(() => {
                     <h3 class="truncate font-display text-[0.98rem] font-semibold text-ink">{{ item.name }}</h3>
                     <span v-if="item.format" class="st-agg-fmt">{{ item.format }}</span>
                   </div>
-                  <p class="mono truncate text-[11px] text-ink-3" :title="item.host">{{ item.host || t("未知域名") }}</p>
+                  <p class="mono truncate text-[11px] text-ink-3" :title="item.host">{{ sourceHostText(item) }}</p>
                 </div>
               </div>
               <div class="flex flex-col items-end gap-1">

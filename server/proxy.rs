@@ -1059,7 +1059,9 @@ fn is_internal_config_pair(pair: &str) -> bool {
     }
     let value = parts.next().unwrap_or("");
     let decoded = percent_encoding::percent_decode_str(value).decode_utf8_lossy();
-    decoded.contains("/__sg/") || decoded.contains("rules.subgate.invalid")
+    decoded.contains("/__sg/")
+        || decoded.contains("rules.subgate.invalid")
+        || decoded.contains("hidden.invalid")
 }
 
 /// 日志与界面不展示内部 `__sg` 规则地址：去掉这类 config 参数，其余参数原样保留。

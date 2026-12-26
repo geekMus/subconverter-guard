@@ -324,6 +324,7 @@ export const part28: Record<string, string> = {
   "默认分流规则（可选）": "Default routing rules (optional)",
   "未分组": "Ungrouped",
   "按关联源合计": "Summed across linked sources",
+  "已隐藏（需完成 Star 验证）": "Hidden (GitHub Star verification required)",
   "自动重命名节点": "Auto-rename nodes",
   "按「地区 + 序号 + 特性词」重写节点名，原机场名与倍率等会被丢弃。":
     "Rewrites node names as region + index + traits; provider names and rate multipliers are dropped.",

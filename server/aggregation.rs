@@ -1123,6 +1123,9 @@ fn truncate_error(raw: &str) -> String {
 }
 
 fn source_host_label(url: &str) -> String {
+    if url.trim() == crate::secure_store::HIDDEN_URL {
+        return String::new();
+    }
     Url::parse(url)
         .ok()
         .and_then(|parsed| parsed.host_str().map(|host| host.to_ascii_lowercase()))
