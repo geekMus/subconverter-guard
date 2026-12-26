@@ -826,9 +826,9 @@ async function generateShort() {
   if (!ensureValid()) return;
   creatingShort.value = true;
   try {
+    // 请求期间不改动结果状态：结果区完全由 longUrl / shortUrl 驱动，
+    // 提前写入会让界面在 loading 中弹出只含长链接的半成品结果。
     const path = buildSubPath(form);
-    longPath.value = path;
-    longUrl.value = `${origin}${path}`;
     const res = await fetch("/api/public/short-links", {
       method: "POST",
       headers: {
@@ -858,6 +858,8 @@ async function generateShort() {
     }
     const reused = data.reused === true;
     clearCopyFeedback();
+    longPath.value = path;
+    longUrl.value = `${origin}${path}`;
     shortPath.value = path;
     shortUrl.value = `${origin}${data.path}`;
     shortExpiresAt.value = typeof data.expiresAt === "number" ? data.expiresAt : null;
