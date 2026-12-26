@@ -1470,8 +1470,8 @@ onBeforeUnmount(() => {
     :class="{ 'st-rule-page--studio': view === 'workspace' }"
   >
     <template v-if="view === 'library'">
-      <section class="st-card flex flex-wrap items-start justify-between gap-3 p-4">
-        <div class="st-card-head-main items-start">
+      <section class="st-card st-page-intro">
+        <div class="st-card-head-main st-page-intro-main">
           <span class="st-head-icon st-head-icon--blue">
             <FileText class="h-3.5 w-3.5" />
           </span>
@@ -1482,7 +1482,7 @@ onBeforeUnmount(() => {
             </p>
           </div>
         </div>
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="st-page-intro-actions">
           <UiButton
             v-if="rulesLoaded && !hasPresetRule"
             type="button"

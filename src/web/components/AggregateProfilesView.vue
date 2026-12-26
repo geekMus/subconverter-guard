@@ -261,8 +261,8 @@ onMounted(() => {
   <div class="st-page">
     <UiPageLoading v-if="!ready" :label="t('正在加载聚合分组...')" />
     <template v-else>
-      <section class="st-card flex flex-wrap items-start justify-between gap-3 p-4">
-        <div class="st-card-head-main items-start">
+      <section class="st-card st-page-intro">
+        <div class="st-card-head-main st-page-intro-main">
           <span class="st-head-icon st-head-icon--violet"><Layers class="h-3.5 w-3.5" /></span>
           <div class="min-w-0">
             <h2 class="st-card-title">{{ t("聚合分组") }}</h2>
@@ -271,7 +271,7 @@ onMounted(() => {
             </p>
           </div>
         </div>
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="st-page-intro-actions">
           <UiButton :disabled="refreshing" variant="quiet" size="sm" @click="reload">
             <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': refreshing }" />
             {{ t("刷新") }}

@@ -1623,18 +1623,41 @@
     align-items: center;
     gap: 8px;
   }
+  /* 卡片网格不使用 auto-fit 拉满整行：保持响应式卡片宽度，数量少时也不横向拉伸。 */
   .st-auto-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
     gap: 12px;
     align-items: stretch;
   }
-  /* 后端卡片不使用 auto-fit 拉满整行：保持响应式卡片宽度，数量少时也不横向拉伸。 */
+  .st-auto-grid > * {
+    min-width: 0;
+  }
   .st-backends-grid {
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
   }
   .st-backend-card {
     min-width: 0;
+  }
+  .st-page-intro {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px 16px;
+    padding: 16px;
+  }
+  .st-page-intro-main {
+    flex: 1 1 280px;
+    align-items: flex-start;
+    min-width: 0;
+  }
+  .st-page-intro-actions {
+    display: flex;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
   }
 
   .st-table__row:focus-visible {
