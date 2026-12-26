@@ -139,7 +139,9 @@ async function loadSettings() {
   } catch (err) {
     const message = err instanceof Error ? err.message : t("未知错误");
     loadError.value = message;
-    emit("notify", t("加载设置失败：{reason}", { reason: message }), "err");
+    if (loaded.value) {
+      emit("notify", t("加载设置失败：{reason}", { reason: message }), "err");
+    }
   } finally {
     loadingSettings.value = false;
   }

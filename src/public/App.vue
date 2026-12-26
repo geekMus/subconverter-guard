@@ -34,12 +34,14 @@ import {
   defineComponent,
   h,
   nextTick,
+  onBeforeUnmount,
   onMounted,
   reactive,
   ref,
   watch,
 } from "vue";
 import type { ComponentPublicInstance } from "vue";
+import { isCustomProtocolUrl, watchClientImportFallback } from "@shared/clientImport";
 import { tagStyle } from "../shared/remoteConfig";
 import type {
   AnnouncementLevel,
@@ -90,6 +92,7 @@ const RuleInspectReportDialog = defineAsyncComponent(
 interface PublicConfig {
   brandName: string;
   brandIcon: string;
+  defaultSubscriptionName: string;
   convertEnabled: boolean;
   shortLink: {
     enabled: boolean;
@@ -103,7 +106,7 @@ interface PublicConfig {
   announcements?: PublicAnnouncement[];
 }
 
-type ToastTone = "ok" | "err";
+type ToastTone = "ok" | "err" | "warn";
 type ThemeOption = {
   value: "system" | "light" | "dark";
   label: string;
@@ -149,6 +152,7 @@ const DEFAULT_FORM_VALUES = createDefaultForm();
 const config = reactive<PublicConfig>({
   brandName: "Subgate",
   brandIcon: "",
+  defaultSubscriptionName: "",
   convertEnabled: true,
   shortLink: {
     enabled: true,
@@ -462,7 +466,13 @@ function utf8ToBase64(text: string): string {
 }
 
 const activeImportUrl = computed(() => shortUrl.value || longUrl.value);
-const importProfileName = computed(() => form.filename.trim() || brandName.value || "Subgate");
+const importProfileName = computed(
+  () =>
+    form.filename.trim() ||
+    config.defaultSubscriptionName.trim() ||
+    brandName.value ||
+    "Subgate",
+);
 const qrData = computed(() =>
   activeImportUrl.value ? generateQrSvg(activeImportUrl.value) : null,
 );
@@ -552,7 +562,6 @@ const canReset = computed(
   () =>
     !isDefaultForm.value ||
     outputReady.value ||
-    Boolean(shortError.value) ||
     Object.keys(errors).length > 0,
 );
 const shortLinkAvailable = computed(
@@ -583,13 +592,47 @@ const serviceNotice = computed(() => {
 function notify(message: string, tone: ToastTone = "ok") {
   ElMessage({
     message,
-    type: tone === "err" ? "error" : "success",
-    duration: tone === "err" ? 5000 : 3200,
+    type: tone === "err" ? "error" : tone === "warn" ? "warning" : "success",
+    duration: tone === "err" ? 5000 : tone === "warn" ? 4500 : 3200,
     grouping: true,
     showClose: true,
     customClass: "st-el-message",
   });
 }
+
+let cancelImportWatch: (() => void) | null = null;
+
+const clearImportFallback = () => {
+  cancelImportWatch?.();
+  cancelImportWatch = null;
+};
+
+function handleQuickImportClick(event: MouseEvent, item: QuickImportItem) {
+  if (
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey ||
+    event.button !== 0 ||
+    item.external ||
+    !isCustomProtocolUrl(item.href)
+  ) {
+    return;
+  }
+  clearImportFallback();
+  cancelImportWatch = watchClientImportFallback(() => {
+    cancelImportWatch = null;
+    notify(
+      t("未能唤起 {client}，请确认已安装客户端，或复制链接手动导入", {
+        client: item.label,
+      }),
+      "warn",
+    );
+  });
+}
+
+watch(activeImportUrl, clearImportFallback);
+onBeforeUnmount(clearImportFallback);
 
 function switchFeature(next: "convert" | "inspect") {
   activeFeature.value = next;
@@ -691,7 +734,6 @@ function resetResult() {
   shortPath.value = "";
   shortExpiresAt.value = null;
   shortTtlDays.value = null;
-  shortError.value = "";
   clearCopyFeedback();
 }
 
@@ -737,7 +779,6 @@ function ensureValid(): boolean {
   const next = validateConverterForm(form);
   Object.assign(errors, next);
   if (Object.keys(next).length > 0) {
-    notify(Object.values(next)[0] ?? t("请检查填写内容"), "err");
     if (next.sourceSubUrl) {
       advancedOpen.value = false;
     }
@@ -785,7 +826,6 @@ async function generateShort() {
   }
   if (!ensureValid()) return;
   creatingShort.value = true;
-  shortError.value = "";
   try {
     const path = buildSubPath(form);
     longPath.value = path;
@@ -827,8 +867,10 @@ async function generateShort() {
     notify(reused ? t("已复用现有短链") : t("短链已生成"));
     scrollResultIntoView();
   } catch (error) {
-    shortError.value = error instanceof Error ? error.message : t("短链生成失败，请稍后重试");
-    notify(shortError.value, "err");
+    notify(
+      error instanceof Error ? error.message : t("短链生成失败，请稍后重试"),
+      "err",
+    );
   } finally {
     creatingShort.value = false;
   }
@@ -954,6 +996,9 @@ onMounted(async () => {
       const data = (await res.json()) as Partial<PublicConfig>;
       if (typeof data.brandName === "string") config.brandName = data.brandName;
       if (typeof data.brandIcon === "string") config.brandIcon = data.brandIcon;
+      if (typeof data.defaultSubscriptionName === "string") {
+        config.defaultSubscriptionName = data.defaultSubscriptionName;
+      }
       if (typeof data.convertEnabled === "boolean") config.convertEnabled = data.convertEnabled;
       if (Array.isArray(data.announcements)) {
         notices.value = data.announcements
@@ -1551,7 +1596,7 @@ onMounted(async () => {
                                   v-model="form.filename"
                                   :rows="1"
                                   class="pub-resizable-line"
-                                  :placeholder="t('如 my-sub')"
+                                  :placeholder="config.defaultSubscriptionName || t('如 my-sub')"
                                   autocomplete="off"
                                   spellcheck="false"
                                   @keydown.enter.prevent
@@ -1768,9 +1813,6 @@ onMounted(async () => {
                     show-icon
                     :title="serviceNotice"
                   />
-                  <el-text v-if="shortError" type="danger" size="small" class="pub-error">
-                    {{ shortError }}
-                  </el-text>
                 </div>
 
                 <footer class="pub-sheet-foot">
@@ -1915,6 +1957,7 @@ onMounted(async () => {
                             :rel="item.external ? 'noopener noreferrer' : undefined"
                             class="pub-import-btn"
                             :class="{ 'is-matched': item.matched }"
+                            @click="handleQuickImportClick($event, item)"
                           >
                             <ExternalLink class="pub-import-btn__icon" aria-hidden="true" />
                             <span>{{ item.label }}</span>

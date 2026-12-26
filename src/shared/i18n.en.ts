@@ -54,5 +54,6 @@ export const sharedEnglishMessages: Record<string, string> = {
   "重置": "Reset",
   "已复制{label}": "{label} copied",
   "规则配置": "Rule Config",
+  "未能唤起 {client}，请确认已安装客户端，或复制链接手动导入": "Could not open {client}. Make sure it is installed, or copy the link to import manually.",
   ...inspectionEnglishMessages,
 };

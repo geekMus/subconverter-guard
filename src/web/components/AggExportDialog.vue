@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isCustomProtocolUrl, watchClientImportFallback } from "@shared/clientImport";
 import { t } from "@shared/i18n";
 import type { AggOutputFormat, AggProfileView, RemoteConfigItem } from "@shared/types";
 import {
@@ -9,7 +10,7 @@ import {
   Smartphone,
   Sparkles,
 } from "lucide-vue-next";
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { copyToClipboard } from "../clipboard";
 import { useCopyFeedback } from "../composables/useCopyFeedback";
 import { generateQrSvg } from "@shared/qrcode";
@@ -36,7 +37,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   "update:open": [open: boolean];
-  notify: [msg: string, tone?: "ok" | "err"];
+  notify: [msg: string, tone?: "ok" | "err" | "warn"];
   openPublicSettings: [section?: "services" | "shortlink" | "base-url"];
 }>();
 
@@ -215,6 +216,46 @@ async function copyText(text: string, key: string, msg: string) {
   }
 }
 
+let cancelImportWatch: (() => void) | null = null;
+
+function clearImportFallback() {
+  cancelImportWatch?.();
+  cancelImportWatch = null;
+}
+
+function handleClientImportClick(event: MouseEvent, label: string, href: string) {
+  if (
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey ||
+    event.button !== 0 ||
+    !isCustomProtocolUrl(href)
+  ) {
+    return;
+  }
+  clearImportFallback();
+  cancelImportWatch = watchClientImportFallback(() => {
+    cancelImportWatch = null;
+    emit(
+      "notify",
+      t("未能唤起 {client}，请确认已安装客户端，或复制链接手动导入", {
+        client: label,
+      }),
+      "warn",
+    );
+  });
+}
+
+watch(
+  () => [props.open, displayUrl.value] as const,
+  () => {
+    clearImportFallback();
+  },
+);
+
+onBeforeUnmount(clearImportFallback);
+
 function goConfigureBaseUrl() {
   emit("update:open", false);
   emit("openPublicSettings", "base-url");
@@ -330,15 +371,27 @@ function goConfigureBaseUrl() {
               <span class="text-xs font-semibold text-ink">{{ t("一键导入客户端") }}</span>
             </div>
             <div class="grid grid-cols-2 gap-2">
-              <a :href="importLinks.clash" class="st-exp-import-btn">
+              <a
+                :href="importLinks.clash"
+                class="st-exp-import-btn"
+                @click="handleClientImportClick($event, 'Clash / Verge', importLinks.clash)"
+              >
                 <ExternalLink class="h-3.5 w-3.5 shrink-0" />
                 <span>Clash / Verge</span>
               </a>
-              <a :href="importLinks.shadowrocket" class="st-exp-import-btn">
+              <a
+                :href="importLinks.shadowrocket"
+                class="st-exp-import-btn"
+                @click="handleClientImportClick($event, 'Shadowrocket', importLinks.shadowrocket)"
+              >
                 <ExternalLink class="h-3.5 w-3.5 shrink-0" />
                 <span>Shadowrocket</span>
               </a>
-              <a :href="importLinks.singbox" class="st-exp-import-btn">
+              <a
+                :href="importLinks.singbox"
+                class="st-exp-import-btn"
+                @click="handleClientImportClick($event, 'Sing-Box', importLinks.singbox)"
+              >
                 <ExternalLink class="h-3.5 w-3.5 shrink-0" />
                 <span>Sing-Box</span>
               </a>

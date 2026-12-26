@@ -180,8 +180,6 @@ export const part26: Record<string, string> = {
     "Subscription URL masking disabled; full URLs are now visible",
   "修改订阅地址脱敏开关":
     "Update subscription URL masking",
-  "订阅地址脱敏与 GitHub Star":
-    "Subscription URL masking & GitHub Star",
   "默认强制对订阅统计、日志、短链、聚合源与 URL 黑名单保留域名打码；关闭脱敏须先完成 GitHub Star 验证。":
     "Subscription URLs in stats, logs, short links, aggregation sources and URL blacklist rules are masked by default (domains preserved). Closing masking requires GitHub Star verification.",
   "订阅地址脱敏":

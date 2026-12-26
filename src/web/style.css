@@ -62,7 +62,7 @@
 
   --st-shadow-1: 0 1px 2px rgba(15, 23, 42, 0.05);
   --st-shadow-2: 0 1px 2px rgba(15, 23, 42, 0.05), 0 8px 24px -16px rgba(15, 23, 42, 0.24);
-  --st-shadow-3: 0 10px 28px rgba(15, 23, 42, 0.12), 0 28px 64px -28px rgba(15, 23, 42, 0.32);
+  --st-shadow-3: 0 12px 32px -12px rgba(15, 23, 42, 0.16), 0 4px 12px -4px rgba(15, 23, 42, 0.08);
 
   --st-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --st-t-fast: 120ms;
@@ -136,8 +136,8 @@
   --st-teal-soft: rgba(79, 179, 166, 0.12);
 
   --st-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.55);
-  --st-shadow-2: 0 1px 2px rgba(0, 0, 0, 0.5), 0 12px 32px -20px rgba(0, 0, 0, 0.85);
-  --st-shadow-3: 0 12px 32px rgba(0, 0, 0, 0.65), 0 36px 80px -36px rgba(0, 0, 0, 0.95);
+  --st-shadow-2: 0 4px 14px -4px rgba(0, 0, 0, 0.55), 0 1px 2px rgba(0, 0, 0, 0.45);
+  --st-shadow-3: 0 18px 42px -12px rgba(0, 0, 0, 0.72), 0 4px 14px -4px rgba(0, 0, 0, 0.52);
 
   --st-seg-active-bg: #2a2a2a;
   --st-seg-active-text: var(--st-ink);

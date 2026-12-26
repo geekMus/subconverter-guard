@@ -29,7 +29,7 @@
   --ri-display: var(--st-font-display, var(--pub-display, "Space Grotesk Variable", "Inter Variable", "Noto Sans SC", sans-serif));
   --ri-mono: var(--st-font-mono, var(--pub-mono, "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace));
   --ri-radius: 18px;
-  --ri-shadow: 0 18px 42px -34px color-mix(in srgb, var(--ri-ink) 48%, transparent);
+  --ri-shadow: var(--st-shadow-1, var(--pub-card-shadow, 0 1px 2px rgba(15, 23, 42, 0.06)));
   color: var(--ri-ink);
 }
 
@@ -68,12 +68,9 @@
 .ri-report-hero {
   position: relative;
   overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--ri-brand) 22%, var(--ri-line));
+  border: 1px solid var(--ri-line);
   border-radius: 22px;
-  background:
-    radial-gradient(120% 160% at 0% 0%, color-mix(in srgb, var(--ri-brand) 20%, transparent), transparent 58%),
-    radial-gradient(100% 140% at 100% 0%, color-mix(in srgb, var(--ri-violet) 12%, transparent), transparent 56%),
-    var(--ri-bg);
+  background: var(--ri-bg);
   box-shadow: var(--ri-shadow);
 }
 
@@ -84,19 +81,6 @@
   justify-content: space-between;
   gap: 14px;
   padding: 22px 24px;
-}
-
-.ri-hero::after,
-.ri-report-hero::after {
-  content: "";
-  position: absolute;
-  right: -72px;
-  bottom: -96px;
-  width: 240px;
-  height: 240px;
-  border-radius: 50%;
-  background: radial-gradient(circle, color-mix(in srgb, var(--ri-brand) 15%, transparent), transparent 68%);
-  pointer-events: none;
 }
 
 .ri-hero-head {
@@ -118,8 +102,8 @@
   height: 44px;
   border-radius: 14px;
   color: #ffffff;
-  background: linear-gradient(140deg, var(--ri-brand), color-mix(in srgb, var(--ri-brand) 62%, var(--ri-violet)));
-  box-shadow: 0 12px 24px -16px color-mix(in srgb, var(--ri-brand) 80%, transparent);
+  background: var(--ri-brand);
+  box-shadow: none;
 }
 
 .ri-hero-icon svg,
@@ -195,11 +179,9 @@
 .ri-card,
 .ri-panel {
   min-width: 0;
-  border: 1px solid color-mix(in srgb, var(--ri-brand) 13%, var(--ri-line));
+  border: 1px solid var(--ri-line);
   border-radius: var(--ri-radius);
-  background:
-    radial-gradient(ellipse 680px 420px at 0% 0%, color-mix(in srgb, var(--ri-brand) 7%, var(--ri-bg)), transparent 72%),
-    var(--ri-bg);
+  background: var(--ri-bg);
   box-shadow: var(--ri-shadow);
 }
 
@@ -213,16 +195,12 @@
 
 .ri-panel--entries {
   border-color: color-mix(in srgb, var(--ri-amber) 24%, var(--ri-line));
-  background:
-    radial-gradient(ellipse 680px 420px at 0% 0%, color-mix(in srgb, var(--ri-amber) 6%, var(--ri-bg)), transparent 72%),
-    var(--ri-bg);
+  background: var(--ri-bg);
 }
 
 .ri-panel--groups {
   border-color: color-mix(in srgb, var(--ri-ok) 26%, var(--ri-line));
-  background:
-    radial-gradient(ellipse 680px 420px at 0% 0%, color-mix(in srgb, var(--ri-ok) 7%, var(--ri-bg)), transparent 72%),
-    var(--ri-bg);
+  background: var(--ri-bg);
 }
 
 .ri-card-head,
@@ -738,7 +716,7 @@
 .ri-btn--primary {
   background: var(--ri-brand);
   color: #ffffff;
-  box-shadow: 0 12px 24px -16px color-mix(in srgb, var(--ri-brand) 80%, transparent);
+  box-shadow: none;
 }
 
 .ri-btn--primary:hover:not(:disabled) {
@@ -1775,8 +1753,12 @@
   border: 1px solid var(--ri-line);
   border-radius: 20px;
   background: var(--ri-bg);
-  box-shadow: 0 36px 90px -40px color-mix(in srgb, var(--ri-ink) 65%, transparent);
+  box-shadow: var(--st-shadow-3, var(--pub-shadow, 0 12px 32px -12px rgba(15, 23, 42, 0.16)));
   color: var(--ri-ink);
+}
+
+html.dark .ri-report-dialog.el-dialog {
+  border-color: var(--st-line-2, var(--pub-line-strong, #404040));
 }
 
 .ri-report-dialog .el-dialog__header {
@@ -1820,8 +1802,8 @@
   height: 36px;
   border-radius: 11px;
   color: #ffffff;
-  background: linear-gradient(140deg, var(--ri-brand), color-mix(in srgb, var(--ri-brand) 62%, var(--ri-violet)));
-  box-shadow: 0 12px 24px -16px color-mix(in srgb, var(--ri-brand) 80%, transparent);
+  background: var(--ri-brand);
+  box-shadow: none;
 }
 
 .ri-report-bar-icon svg {

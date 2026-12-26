@@ -197,9 +197,10 @@ async function loadRules() {
     rulesLoaded.value = true;
   } catch (err) {
     const message = err instanceof Error ? err.message : t("未知错误");
-    rulesError.value = message;
     if (rulesLoaded.value) {
       emit("notify", t("刷新规则失败：{error}", { error: message }), "err");
+    } else {
+      rulesError.value = message;
     }
   } finally {
     loadingRules.value = false;
@@ -320,7 +321,6 @@ const publicGroups = ref<string[]>([]);
 const publicUrl = ref("");
 const errorsName = ref("");
 const savingDraft = ref(false);
-const savingError = ref("");
 
 function emptyDraft(): RuleDraft {
   return {
@@ -481,7 +481,6 @@ function enterNewDraft(response: RuleParseResponse) {
   validation.value = response.validation ?? null;
   preview.value = null;
   errorsName.value = "";
-  savingError.value = "";
   applyBaseline();
   view.value = "workspace";
   void runValidate();
@@ -497,7 +496,6 @@ async function openRule(rule: RuleSummary, readOnly = false) {
     validation.value = null;
     preview.value = null;
     errorsName.value = "";
-    savingError.value = "";
     view.value = "workspace";
     void runValidate();
   } catch (err) {
@@ -993,7 +991,6 @@ async function saveDraft(): Promise<RuleDetail | null> {
   }
   errorsName.value = "";
   savingDraft.value = true;
-  savingError.value = "";
   try {
     const payload = draftPayload();
     const detail = currentRuleId.value
@@ -1006,7 +1003,6 @@ async function saveDraft(): Promise<RuleDetail | null> {
     return detail;
   } catch (err) {
     const message = err instanceof Error ? err.message : t("未知错误");
-    savingError.value = message;
     emit("notify", message, "err");
     return null;
   } finally {
@@ -1564,17 +1560,6 @@ onBeforeUnmount(() => {
               <span class="sg-lib-refresh-label">{{ t("刷新") }}</span>
             </UiButton>
           </div>
-          <div v-if="rulesError && rulesLoaded" class="sg-lib-alert">
-            <el-alert
-              :title="t('刷新规则失败：{error}', { error: rulesError })"
-              type="error"
-              :closable="false"
-              show-icon
-            />
-            <UiButton type="button" variant="ghost" size="sm" @click="loadRules">
-              {{ t("重试") }}
-            </UiButton>
-          </div>
         </div>
 
           <div class="sg-lib-tabs-row">
@@ -1911,11 +1896,10 @@ onBeforeUnmount(() => {
         </div>
 
         <div
-          v-if="(!readOnlyMode && (errorsName || savingError)) || publicGroups.length || draft.source.label"
+          v-if="(!readOnlyMode && errorsName) || publicGroups.length || draft.source.label"
           class="sg-head-meta"
         >
           <p v-if="!readOnlyMode && errorsName" class="st-field-error text-xs m-0">{{ errorsName }}</p>
-          <p v-if="!readOnlyMode && savingError" class="st-field-error text-xs m-0">{{ savingError }}</p>
           <div v-if="publicGroups.length" class="sg-head-meta-row">
             <div class="sg-head-meta-groups">
               <Globe class="h-3.5 w-3.5 shrink-0" />
@@ -2674,19 +2658,6 @@ onBeforeUnmount(() => {
   border-radius: 2px 2px 0 0;
   background: var(--st-brand);
   transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.sg-lib-alert {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  margin-top: 10px;
-}
-
-.sg-lib-alert :deep(.el-alert) {
-  flex: 1 1 auto;
-  padding: 6px 10px;
 }
 
 .sg-lib-body {

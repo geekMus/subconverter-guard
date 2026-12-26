@@ -244,7 +244,9 @@ async function loadAll() {
     ready.value = true;
   } catch (err) {
     loadError.value = errMessage(err);
-    emit("notify", t("加载转换器数据失败：{reason}", { reason: loadError.value }), "err");
+    if (ready.value) {
+      emit("notify", t("加载转换器数据失败：{reason}", { reason: loadError.value }), "err");
+    }
   } finally {
     loading.value = false;
   }

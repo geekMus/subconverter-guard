@@ -1706,6 +1706,11 @@ async fn public_converter_config(State(state): State<AppState>) -> Response {
     let mut res = Json(serde_json::json!({
         "brandName": settings.brand_name,
         "brandIcon": settings.brand_icon,
+        "defaultSubscriptionName": crate::naming::render(
+            &settings.default_subscription_name,
+            &settings.brand_name,
+            crate::naming::now_shanghai(),
+        ),
         "convertEnabled": settings.public_convert_enabled,
         "shortLink": {
             "enabled": short_link_effective,
@@ -2291,6 +2296,11 @@ async fn handle_agg_public_request(
     short_code: Option<&str>,
 ) -> Response {
     let settings = state.get_settings();
+    let default_name = crate::naming::render(
+        &settings.default_subscription_name,
+        &settings.brand_name,
+        crate::naming::now_shanghai(),
+    );
     let (target_fmt, target_cfg, target_raw) = agg_query_params(target_query);
     let (origin_fmt, origin_cfg, origin_raw) = agg_query_params(origin_query);
     let explicit_target = origin_fmt.or(target_fmt);
@@ -2338,6 +2348,7 @@ async fn handle_agg_public_request(
             raw_token,
             crate::aggregation::OutputFormat::Base64,
             settings.agg_default_refresh_minutes,
+            &default_name,
         ) {
             Ok(Some(prepared)) => prepared,
             Ok(None) => {
@@ -2384,6 +2395,7 @@ async fn handle_agg_public_request(
         raw_token,
         output_format,
         settings.agg_default_refresh_minutes,
+        &default_name,
         now_ms(),
         &client_ip,
         ua,

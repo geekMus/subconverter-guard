@@ -49,6 +49,13 @@ export const part03: Record<string, string> = {
   "暂无操作记录": "No audit records",
   "占用": "Size",
   "站点名称": "Site Name",
+  "默认订阅命名": "Default subscription name",
+  "支持 {brand}、{date} 与 {time} 占位符，按 Asia/Shanghai 实时生成；留空使用 {brand}-{date}-{time}。":
+    "Supports {brand}, {date} and {time} placeholders generated live in Asia/Shanghai; leave blank to use {brand}-{date}-{time}.",
+  "默认订阅命名不能超过 200 个字符": "Default subscription name cannot exceed 200 characters",
+  "默认订阅命名不能包含路径分隔符": "Default subscription name cannot contain path separators",
+  "默认订阅命名仅支持 {brand}、{date} 与 {time} 占位符":
+    "Default subscription name only supports {brand}, {date} and {time} placeholders",
   "正在尝试恢复": "Attempting recovery",
   "正在处理": "Processing",
   "只读": "Read-only",

@@ -93,6 +93,7 @@ bun run test
 | 规则前端 | `RuleManagerView.vue`（规则内容 / 动态能力 / 校验 / 预览 / 单条检验）、`RulePolicyEditor.vue`；报告组件 `rule-inspect/RuleInspectReport.vue`、`RuleInspectReportDialog.vue`、`rule-inspect.css`，后台与公开页共用；移动端报告弹窗为带 12px 边距的近满屏弹窗 |
 | 地区策略 | `server/regions.json` + `regions.rs`（ISO 3166-1 250 条词表）、`region_policy.rs`（地区组重建、选择器策略、幂等）、`node_geo.rs`（DNS 与归属地补位、2 秒预算）；诊断仅保存在内存队列（≤24 条） |
 | 节点脱敏 | `node_mask.rs`：请求级假订阅统一前缀 `sgmask-`、回调凭证 128 位 / 120 秒 TTL / 最多 256 条或 32 MiB；仅支持 `/sub` 与 `/d/<code>`；残留假值返回 502 失败关闭；`/__sg/f/<token>` 无需登录、不写日志、不进黑名单与限流 |
+| 默认命名 | `naming.rs`：品牌 + 日期时间的默认订阅名（模板 `{brand}`/`{date}`/`{time}`，`Asia/Shanghai` 实时生成）、文件名清洗与 `content-disposition` 编码，公开页、`/sub` 与聚合共用 |
 | 聚合订阅 | `aggregation.rs`：订阅源抓取与解析、聚合分组生成、`/agg/<token>` 只读输出；默认刷新 360 分钟、最小 1 分钟 |
 | 性能 | `regions.rs` 用 `OnceLock` 预建词表索引；`cache.rs` 用 `BTreeMap` 维护淘汰顺序；SQLite 启动时创建 `idx_logs_subscription_ts` 部分索引；英文词条按需加载；Markdown 渲染与摘要带缓存，依赖按需拆包 |
 | 托管转换器 | `converters.rs`：Docker Engine API、蓝绿更新与回滚、自动更新、容器配置（网络 / 挂载 / 端口 / DNS / Hosts / 环境变量 / 重启策略） |

@@ -350,8 +350,7 @@ async function saveMaskSettings() {
     emit("notify", saved.nodeMaskEnabled ? t("节点脱敏模式已开启并生效") : t("节点脱敏模式已关闭"), "ok");
     await refreshStatus(true);
   } catch (err) {
-    saveError.value = errorMessage(err);
-    emit("notify", t("保存失败：{reason}", { reason: saveError.value }), "err");
+    emit("notify", t("保存失败：{reason}", { reason: errorMessage(err) }), "err");
   } finally {
     saving.value = false;
   }

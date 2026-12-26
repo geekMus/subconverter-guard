@@ -75,6 +75,8 @@
 | `BUILTIN_RULES_ENABLED` | `true` | 是否启用内置规则与网关后处理 |
 | `BUILTIN_FETCH_MODE` | `auto` | 内置规则基座拉取方式：`auto` / `self_hosted` / `mirror` |
 
+地区组与地区选择器只在 Clash 系输出上生效：`target=clash`、`clashr`、`mihomo`，以及 `target=auto` 由客户端 UA 解析后落到这些格式的请求（浏览器 UA 默认按 Clash 处理）；其它格式（Surge / sing-box 等）原样返回。识别到的地区组会按规则的选择器分配加入如 `🚀 节点选择` 的组，默认分配为「全部地区」时即自动追加，未命中的空组与悬空引用会被清理。
+
 ### 对外地址、告警、出站与转换器
 
 | 变量 | 默认值 | 说明 |
@@ -110,6 +112,14 @@
 | 安全 | 防护与日志 / 黑名单 / 节点脱敏 | 限流、自动封禁、可信代理、日志保留；六类黑名单；脱敏状态与任务明细 |
 | 系统 | 网络设置 / 公开服务配置 / Star 验证 / 公告 / 短链管理 / 告警通知 / 安全与维护 | 出站代理、品牌与公开服务开关、GitHub Star 验证、公开页公告、短链、Webhook、密码 / TOTP / 导入导出 / 存储 / 版本 |
 
+### 默认订阅命名
+
+公开页转换结果与聚合订阅的名字统一由 `server/naming.rs` 生成：默认模板 `{brand}-{date}-{time}`（例如 `Subgate-2026.12.26-21.30.45`），支持 `{brand}`、`{date}`、`{time}` 三个占位符，日期时间按 `Asia/Shanghai` 在每次请求时实时计算。模板可在「公开服务配置 → 站点品牌 → 默认订阅命名」修改。
+
+- 公开页「订阅命名」留空时，下载文件名与一键导入的配置名使用默认名；填写后以用户输入为准。
+- 聚合分组优先使用可转 ASCII 的分组名，中文分组名等无法使用时回落到默认名。
+- 品牌或模板含中文时会附加 RFC 5987 的 `filename*`，客户端仍能显示完整名称。
+
 ## 6. 公告与 Markdown
 
 后台「系统 → 公告」维护公开页顶部通知，数据保存在设置 `announcements` 数组；保存时统一校验：
@@ -123,9 +133,9 @@
 - **公开页**：同一时间最多展示 3 条，其余通过「展开其余 N 条公告」查看；可关闭公告按 `id` + 内容指纹 `revision` 记录在 `localStorage` 的 `sg_notice_dismissals`，标题、正文或级别变化后指纹改变，公告重新出现。
 - **公开接口**：`GET /api/public/config` 的 `announcements` 字段包含 `id`、`title`、`content`、`level`、`dismissible`、`revision` 与 `endsAt`；管理端通过 `GET / PUT /api/admin/settings` 整体读写设置。
 
-### 订阅地址脱敏与 GitHub Star
+### GitHub Star
 
-后台「系统 → 安全与维护 → 订阅地址脱敏与 GitHub Star」与侧栏底部「版本信息」弹窗提供基于 GitHub Device Flow 的 Star 验证（零 scope、无需 client secret 与回调地址）：
+后台「系统 → 安全与维护 → GitHub Star」与侧栏底部「版本信息」弹窗提供基于 GitHub Device Flow 的 Star 验证（零 scope、无需 client secret 与回调地址）：
 
 - **项目内置、部署者零配置**：仓库来自 Cargo `repository` 构建元数据，Client ID 来自 `server/star_gate.rs` 的 `PROJECT_CLIENT_ID`；如需自建分支覆盖，可通过环境变量 `GITHUB_CLIENT_ID` / `GITHUB_REPOSITORY` 或设置字段 `starGate.clientId` / `starGate.repo` 覆盖。
 - **默认强制保留域名打码**：订阅统计、请求日志（含实时 SSE）、短链管理、聚合订阅源与 URL 黑名单（含配置导出）默认保留域名、对敏感路径与参数打码；关闭脱敏开关（`maskSubscriptionUrls = false`）**必须先完成 GitHub Star 验证**（未验证接口返回 `403`，取消/解除验证自动恢复打码）。数据库始终通过 `db.key` + AES-256-GCM 完整加密保存。

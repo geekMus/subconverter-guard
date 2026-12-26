@@ -272,11 +272,11 @@ const banModal = ref<{
 const banSubmitting = ref(false);
 const banError = ref("");
 
-function notify(message: string, tone: "ok" | "err" = "ok") {
+function notify(message: string, tone: "ok" | "err" | "warn" = "ok") {
   ElMessage({
     message,
-    type: tone === "err" ? "error" : "success",
-    duration: tone === "err" ? 5000 : 3200,
+    type: tone === "err" ? "error" : tone === "warn" ? "warning" : "success",
+    duration: tone === "err" ? 5000 : tone === "warn" ? 4500 : 3200,
     showClose: true,
     grouping: true,
     customClass: "st-el-message",

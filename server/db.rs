@@ -112,6 +112,10 @@ fn settings_pairs(settings: &RuntimeSettings) -> Vec<(&'static str, String)> {
         ("versionProvider", serde_json::to_string(&settings.version_provider).unwrap()),
         ("brandName", serde_json::to_string(&settings.brand_name).unwrap()),
         ("brandIcon", serde_json::to_string(&settings.brand_icon).unwrap()),
+        (
+            "defaultSubscriptionName",
+            serde_json::to_string(&settings.default_subscription_name).unwrap(),
+        ),
         ("geoMode", serde_json::to_string(&settings.geo_mode).unwrap()),
         (
             "geoLocalDbPath",
@@ -2938,6 +2942,11 @@ impl GuardDatabase {
             trusted_proxies: parse_field(&map, "trustedProxies", defaults.trusted_proxies.clone()),
             version_provider: parse_field(&map, "versionProvider", defaults.version_provider.clone()),
             brand_name: parse_field(&map, "brandName", defaults.brand_name.clone()),
+            default_subscription_name: parse_field(
+                &map,
+                "defaultSubscriptionName",
+                defaults.default_subscription_name.clone(),
+            ),
             brand_icon: parse_field(&map, "brandIcon", defaults.brand_icon.clone()),
             geo_mode: parse_field(&map, "geoMode", defaults.geo_mode.clone()),
             geo_local_db_path: parse_field(

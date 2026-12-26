@@ -184,6 +184,7 @@ let spotlightTimer: number | null = null;
 const VALIDATED_FIELDS = [
   "brandName",
   "brandIcon",
+  "defaultSubscriptionName",
   "shortLinkDefaultTtlDays",
   "shortLinkCreatePerMinute",
   "publicBaseUrl",
@@ -1385,7 +1386,9 @@ async function loadSettings() {
   } catch (err) {
     const message = err instanceof Error ? err.message : t("未知错误");
     loadError.value = message;
-    emit("notify", t("加载公开服务配置失败：{reason}", { reason: message }), "err");
+    if (loaded.value) {
+      emit("notify", t("加载公开服务配置失败：{reason}", { reason: message }), "err");
+    }
   } finally {
     loadingSettings.value = false;
   }
@@ -1400,6 +1403,20 @@ function collectSettingsErrors(): Record<string, string> {
   const errors: Record<string, string> = {};
   if ([...f.brandName.trim()].length > 32) errors.brandName = t("站点名称不能超过 32 个字符");
   if (f.brandIcon && f.brandIcon.length > 300000) errors.brandIcon = t("图标数据过大，请压缩后再上传");
+  const nameTemplate = f.defaultSubscriptionName.trim();
+  if ([...nameTemplate].length > 200) {
+    errors.defaultSubscriptionName = t("默认订阅命名不能超过 200 个字符");
+  } else if (nameTemplate.includes("/") || nameTemplate.includes("\\")) {
+    errors.defaultSubscriptionName = t("默认订阅命名不能包含路径分隔符");
+  } else {
+    const rest = nameTemplate
+      .replaceAll("{brand}", "")
+      .replaceAll("{date}", "")
+      .replaceAll("{time}", "");
+    if (rest.includes("{") || rest.includes("}")) {
+      errors.defaultSubscriptionName = t("默认订阅命名仅支持 {brand}、{date} 与 {time} 占位符");
+    }
+  }
   if (!inRange(f.shortLinkDefaultTtlDays, 1, 3650)) {
     errors.shortLinkDefaultTtlDays = t("默认有效期需为 1–3650 的整数天数");
   }
@@ -1467,6 +1484,7 @@ function settingsPayload(): RuntimeSettings {
     ...f,
     brandName: f.brandName.trim(),
     brandIcon: f.brandIcon,
+    defaultSubscriptionName: f.defaultSubscriptionName.trim() || "{brand}-{date}-{time}",
     versionProvider: f.versionProvider.trim(),
     publicBaseUrl: publicBase,
     shortLinkDefaultTtlDays: inRange(f.shortLinkDefaultTtlDays, 1, 3650)
@@ -2310,6 +2328,23 @@ onMounted(() => {
                   />
                   <p v-if="fieldErrors.brandName" class="st-field-error" role="alert">{{ fieldErrors.brandName }}</p>
                   <p v-else class="st-hint">{{ t("显示在公开页、后台侧栏、登录页与浏览器标题，留空使用 Subgate。") }}</p>
+                </div>
+                <div class="st-brand-field">
+                  <label class="st-label">{{ t("默认订阅命名") }}</label>
+                  <el-input
+                    v-model="form.defaultSubscriptionName"
+                    :aria-label="t('默认订阅命名')"
+                    maxlength="200"
+                    placeholder="{brand}-{date}-{time}"
+                    :class="{ 'st-field-invalid': Boolean(fieldErrors.defaultSubscriptionName) }"
+                    :aria-invalid="Boolean(fieldErrors.defaultSubscriptionName)"
+                  />
+                  <p v-if="fieldErrors.defaultSubscriptionName" class="st-field-error" role="alert">
+                    {{ fieldErrors.defaultSubscriptionName }}
+                  </p>
+                  <p v-else class="st-hint">
+                    {{ t("支持 {brand}、{date} 与 {time} 占位符，按 Asia/Shanghai 实时生成；留空使用 {brand}-{date}-{time}。") }}
+                  </p>
                 </div>
                 <div class="st-brand-scope">
                   <p class="st-brand-scope-title">{{ t("生效范围") }}</p>
@@ -5504,9 +5539,7 @@ onMounted(() => {
   padding: 12px 14px;
   border: 1px solid var(--st-line);
   border-radius: 12px;
-  background:
-    radial-gradient(circle at 0% 0%, color-mix(in srgb, var(--st-brand-soft) 65%, transparent), transparent 58%),
-    var(--st-bg-soft);
+  background: var(--st-bg-soft);
 }
 .st-transfer-summary-main {
   display: flex;
@@ -5842,9 +5875,7 @@ onMounted(() => {
   padding: 12px 14px;
   border: 1px solid var(--st-line);
   border-radius: 12px;
-  background:
-    radial-gradient(circle at 0% 0%, color-mix(in srgb, var(--st-brand-soft) 60%, transparent), transparent 56%),
-    var(--st-bg-soft);
+  background: var(--st-bg-soft);
 }
 .st-import-summary-head {
   display: flex;
@@ -6229,9 +6260,7 @@ onMounted(() => {
   padding: 26px 16px;
   border: 1.5px dashed var(--st-line-2);
   border-radius: 14px;
-  background:
-    radial-gradient(circle at 50% 0%, color-mix(in srgb, var(--st-brand-soft) 48%, transparent), transparent 62%),
-    var(--st-bg-soft);
+  background: var(--st-bg-soft);
   text-align: center;
   cursor: pointer;
   transition:
@@ -6348,10 +6377,7 @@ onMounted(() => {
   padding: 14px 16px 12px;
   border: 1px solid color-mix(in srgb, var(--st-brand-line) 55%, var(--st-line));
   border-radius: 14px;
-  background:
-    radial-gradient(circle at 0% 0%, color-mix(in srgb, var(--st-brand-soft) 85%, transparent), transparent 56%),
-    radial-gradient(circle at 100% 100%, color-mix(in srgb, var(--st-teal-soft) 65%, transparent), transparent 52%),
-    var(--st-bg-soft);
+  background: var(--st-bg-soft);
 }
 .st-export-hero-main {
   display: flex;

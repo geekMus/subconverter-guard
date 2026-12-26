@@ -17,7 +17,7 @@
   --pub-accent-fog: rgba(37, 99, 235, 0.1);
   --pub-focus-ring: rgba(37, 99, 235, 0.12);
   --pub-overlay: rgba(15, 23, 42, 0.5);
-  --pub-shadow: 0 10px 28px rgba(15, 23, 42, 0.12), 0 28px 64px -28px rgba(15, 23, 42, 0.32);
+  --pub-shadow: 0 12px 32px -12px rgba(15, 23, 42, 0.16), 0 4px 12px -4px rgba(15, 23, 42, 0.08);
   --pub-card-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 18px 44px -32px rgba(15, 23, 42, 0.24);
   --pub-check-bg: #ffffff;
   --pub-check-mark: #ffffff;
@@ -106,7 +106,7 @@ html.dark {
   --pub-accent-fog: rgba(63, 112, 202, 0.18);
   --pub-focus-ring: rgba(63, 112, 202, 0.22);
   --pub-overlay: rgba(0, 0, 0, 0.74);
-  --pub-shadow: 0 12px 32px rgba(0, 0, 0, 0.65), 0 36px 80px -36px rgba(0, 0, 0, 0.95);
+  --pub-shadow: 0 18px 42px -12px rgba(0, 0, 0, 0.72), 0 4px 14px -4px rgba(0, 0, 0, 0.52);
   --pub-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 20px 48px -32px rgba(0, 0, 0, 0.88);
   --pub-check-bg: #151515;
   --pub-check-mark: #ffffff;
@@ -2700,27 +2700,6 @@ html.pub-textarea-resizing body {
   font-weight: 600;
 }
 
-.pub-inspect-error {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 11px 13px;
-  border: 1px solid color-mix(in srgb, var(--pub-danger) 32%, var(--pub-line));
-  border-radius: 10px;
-  background: var(--pub-danger-soft);
-  color: var(--pub-danger);
-  font-size: 12.5px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.pub-inspect-error svg {
-  width: 16px;
-  height: 16px;
-  flex: none;
-  margin-top: 1px;
-}
-
 .pub-inspect-foot {
   padding: 16px 24px 18px;
   border-top: 1px solid color-mix(in srgb, var(--pub-line) 78%, transparent);
@@ -2937,6 +2916,13 @@ html.dark .pub-footer__safety {
   box-shadow: var(--pub-shadow);
 }
 
+html.dark .pub-dialog.el-dialog,
+html.dark .el-popover.pub-reset-popper.el-popper,
+html.dark .pub-select-popper.el-popper,
+html.dark .el-popover.pub-help-popper.el-popper {
+  border-color: var(--pub-line-strong);
+}
+
 .pub-dialog .el-dialog__header {
   margin: 0;
   padding: 18px 20px 8px;
@@ -3062,11 +3048,7 @@ html.dark .pub-footer__safety {
   padding: 13px 14px;
   border: 1px solid color-mix(in srgb, var(--pub-warn) 28%, var(--pub-line));
   border-radius: 13px;
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, var(--pub-warn-soft) 92%, var(--pub-card-bg)),
-    color-mix(in srgb, var(--pub-warn-soft) 36%, var(--pub-card-bg))
-  );
+  background: var(--pub-warn-soft);
 }
 
 .pub-safety-hero__badge {
@@ -3190,11 +3172,7 @@ html.dark .pub-safety-dialog.el-dialog {
 
 html.dark .pub-safety-hero {
   border-color: color-mix(in srgb, var(--pub-warn) 34%, var(--pub-line));
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, var(--pub-warn-soft) 95%, var(--pub-card-bg)),
-    color-mix(in srgb, var(--pub-warn-soft) 30%, var(--pub-panel-bg))
-  );
+  background: color-mix(in srgb, var(--pub-warn-soft) 72%, var(--pub-panel-bg));
 }
 
 html.dark .pub-safety-item {

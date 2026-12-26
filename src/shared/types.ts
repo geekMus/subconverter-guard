@@ -537,6 +537,7 @@ export interface RuntimeSettings {
   versionProvider: string;
   brandName: string;
   brandIcon: string;
+  defaultSubscriptionName: string;
   geoMode: "online" | "local" | "auto" | "off";
   geoLocalDbPath: string;
   publicBaseUrl: string;
