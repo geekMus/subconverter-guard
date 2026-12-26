@@ -323,6 +323,11 @@ export const part28: Record<string, string> = {
   "默认分流规则（可选）": "Default routing rules (optional)",
   "未分组": "Ungrouped",
   "按关联源合计": "Summed across linked sources",
+  "暂停更新": "Pause updates",
+  "暂停后自动刷新与手动刷新都会跳过，仍参与聚合输出。":
+    "While paused, automatic and manual refreshes are skipped, but the source still contributes to aggregation output.",
+  "该订阅源已暂停更新": "This source is paused and will not be refreshed",
+  "暂停更新中，自动刷新与手动刷新都会跳过": "Updates are paused; automatic and manual refreshes are skipped",
   "请选择默认分流规则": "Select a routing rule",
   "选择分流规则": "Select a routing rule",
   "选择或输入规则地址": "Select or enter a rule URL",

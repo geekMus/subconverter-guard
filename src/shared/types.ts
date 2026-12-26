@@ -1234,6 +1234,7 @@ export interface AggSourceView {
   userAgent: string;
   note: string;
   enabled: boolean;
+  pauseRefresh: boolean;
   sortOrder: number;
   lastFetchAt: number | null;
   lastStatus: string;
@@ -1263,6 +1264,7 @@ export interface AggSourceInput {
   userAgent?: string;
   note?: string;
   enabled?: boolean;
+  pauseRefresh?: boolean;
   refreshIntervalMinutes?: number;
   skipFetch?: boolean;
 }

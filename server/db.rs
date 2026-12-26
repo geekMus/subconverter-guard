@@ -1421,6 +1421,7 @@ impl GuardDatabase {
               user_agent TEXT NOT NULL DEFAULT '',
               note TEXT NOT NULL DEFAULT '',
               enabled INTEGER NOT NULL DEFAULT 1,
+              pause_refresh INTEGER NOT NULL DEFAULT 0,
               sort_order INTEGER NOT NULL DEFAULT 0,
               refresh_interval_minutes INTEGER NOT NULL DEFAULT 0,
               last_fetch_at INTEGER,
@@ -1553,6 +1554,12 @@ impl GuardDatabase {
             "converter_instances",
             "docker_config_json",
             "TEXT NOT NULL DEFAULT '{}'",
+        )?;
+        ensure_column(
+            &conn,
+            "agg_sources",
+            "pause_refresh",
+            "INTEGER NOT NULL DEFAULT 0",
         )?;
         ensure_column(
             &conn,

@@ -78,6 +78,7 @@ const form = reactive({
   note: "",
   refreshInterval: "",
   enabled: true,
+  pauseRefresh: false,
 });
 const formError = ref("");
 const saving = ref(false);
@@ -270,7 +271,7 @@ function openNodes(item: AggSourceView) {
 function openCreate() {
   editing.value = null;
   editingUrlMasked.value = false;
-  Object.assign(form, { name: "", url: "", userAgent: "", note: "", refreshInterval: "", enabled: true });
+  Object.assign(form, { name: "", url: "", userAgent: "", note: "", refreshInterval: "", enabled: true, pauseRefresh: false });
   formError.value = "";
   formOpen.value = true;
 }
@@ -284,6 +285,7 @@ function openEdit(item: AggSourceView) {
     url: masked ? "" : item.url,
     userAgent: item.userAgent,
     note: item.note,
+    pauseRefresh: item.pauseRefresh,
     refreshInterval: item.refreshIntervalMinutes > 0 ? String(item.refreshIntervalMinutes) : "",
     enabled: item.enabled,
   });
@@ -361,6 +363,7 @@ async function submitForm() {
     userAgent: form.userAgent.trim(),
     note: form.note.trim(),
     enabled: form.enabled,
+    pauseRefresh: form.pauseRefresh,
     refreshIntervalMinutes: interval.minutes,
     skipFetch: true,
   };
@@ -561,6 +564,10 @@ function trafficPercent(item: AggSourceView): number | null {
 
 async function refreshOne(item: AggSourceView, quiet = false): Promise<boolean> {
   if (refreshingIds.has(item.id)) return false;
+  if (item.pauseRefresh) {
+    if (!quiet) emit("notify", t("该订阅源已暂停更新"));
+    return false;
+  }
   refreshingIds.add(item.id);
   try {
     const res = await api.refreshAggSource(item.id);
@@ -631,7 +638,7 @@ async function refreshSourcesBatch(targets: AggSourceView[]) {
 }
 
 function refreshAll() {
-  const targets = items.value.filter((item) => item.enabled);
+  const targets = items.value.filter((item) => item.enabled && !item.pauseRefresh);
   if (targets.length === 0) return;
   void refreshSourcesBatch(targets);
 }
@@ -868,13 +875,22 @@ onBeforeUnmount(() => {
                 <span class="text-[11.5px] font-medium text-ink-2">{{ t("节点") }}</span>
                 <ChevronRight class="h-3.5 w-3.5 text-ink-3" />
               </button>
-              <el-tag
-                class="st-pill st-pill--dot shrink-0"
-                :class="rightBadge(item).className"
-                :title="rightBadge(item).title"
-              >
-                {{ rightBadge(item).label }}
-              </el-tag>
+              <div class="flex shrink-0 items-center gap-1">
+                <el-tag
+                  v-if="item.pauseRefresh"
+                  class="st-pill st-pill--compact st-pill--warn"
+                  :title="t('暂停更新中，自动刷新与手动刷新都会跳过')"
+                >
+                  {{ t("暂停更新") }}
+                </el-tag>
+                <el-tag
+                  class="st-pill st-pill--dot"
+                  :class="rightBadge(item).className"
+                  :title="rightBadge(item).title"
+                >
+                  {{ rightBadge(item).label }}
+                </el-tag>
+              </div>
             </div>
 
             <!-- Traffic bar -->
@@ -918,7 +934,8 @@ onBeforeUnmount(() => {
             <UiButton
               variant="quiet"
               size="sm"
-              :disabled="refreshingIds.has(item.id)"
+              :disabled="refreshingIds.has(item.id) || item.pauseRefresh"
+              :title="item.pauseRefresh ? t('该订阅源已暂停更新') : undefined"
               @click="refreshOne(item)"
             >
               <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': refreshingIds.has(item.id) }" />
@@ -1022,6 +1039,13 @@ onBeforeUnmount(() => {
             <label class="st-label">{{ t("备注") }}</label>
             <el-input v-model="form.note" maxlength="120" :placeholder="t('价格、官网等（可选）')" />
           </div>
+        </div>
+        <div class="flex items-center justify-between gap-4 rounded-field border border-line bg-soft px-3 py-2.5">
+          <div>
+            <p class="text-xs font-medium text-ink">{{ t("暂停更新") }}</p>
+            <p class="st-hint !mb-0 !mt-0.5">{{ t("暂停后自动刷新与手动刷新都会跳过，仍参与聚合输出。") }}</p>
+          </div>
+          <UiSwitch v-model="form.pauseRefresh" :label="t('暂停更新')" />
         </div>
       </form>
       <template #footer>

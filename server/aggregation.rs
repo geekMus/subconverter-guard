@@ -34,8 +34,8 @@ const TOKEN_ALPHABET: &[u8] = b"23456789abcdefghjkmnpqrstuvwxyz";
 const PASSWORD_KEY: &str = concat!("pass", "word");
 const OBFS_PASSWORD_KEY: &str = concat!("obfs-", "pass", "word");
 
-const SOURCE_COLUMNS: &str = "id, name, url, user_agent, note, enabled, sort_order, last_fetch_at, last_status, last_error, format, node_count, upload, download, total, expire_at, nodes_json, created_at, updated_at, refresh_interval_minutes";
-const SOURCE_META_COLUMNS: &str = "id, name, url, user_agent, note, enabled, sort_order, last_fetch_at, last_status, last_error, format, node_count, upload, download, total, expire_at, created_at, updated_at, refresh_interval_minutes";
+const SOURCE_COLUMNS: &str = "id, name, url, user_agent, note, enabled, sort_order, last_fetch_at, last_status, last_error, format, node_count, upload, download, total, expire_at, nodes_json, created_at, updated_at, refresh_interval_minutes, pause_refresh";
+const SOURCE_META_COLUMNS: &str = "id, name, url, user_agent, note, enabled, sort_order, last_fetch_at, last_status, last_error, format, node_count, upload, download, total, expire_at, created_at, updated_at, refresh_interval_minutes, pause_refresh";
 const PROFILE_COLUMNS: &str = "id, name, description, token, enabled, sort_order, source_ids_json, include_keywords, exclude_keywords, region_groups, prefix_source_name, dedup_nodes, node_sort, rule_config_url, last_access_at, access_count, created_at, updated_at";
 
 const MAX_CONCURRENT_REFRESHES: usize = 8;
@@ -86,6 +86,8 @@ pub struct AggSourceRow {
     pub user_agent: String,
     pub note: String,
     pub enabled: bool,
+    /// 暂停更新：仍参与聚合输出，但自动刷新、刷新全部与单条刷新都会跳过
+    pub pause_refresh: bool,
     pub sort_order: i64,
     pub last_fetch_at: Option<i64>,
     pub last_status: String,
@@ -486,6 +488,7 @@ fn map_source_meta_row(row: &Row<'_>) -> rusqlite::Result<AggSourceRow> {
         created_at: row.get(16)?,
         updated_at: row.get(17)?,
         refresh_interval_minutes: row.get(18)?,
+        pause_refresh: row.get::<_, i64>(19)? != 0,
     })
 }
 
@@ -512,6 +515,7 @@ fn map_source_row(row: &Row<'_>) -> rusqlite::Result<AggSourceRow> {
         created_at: row.get(17)?,
         updated_at: row.get(18)?,
         refresh_interval_minutes: row.get(19)?,
+        pause_refresh: row.get::<_, i64>(20)? != 0,
     })
 }
 
@@ -685,12 +689,13 @@ fn insert_source_conn(
     user_agent: &str,
     note: &str,
     enabled: bool,
+    pause_refresh: bool,
     refresh_interval_minutes: i64,
     now: i64,
 ) -> rusqlite::Result<AggSourceRow> {
     let sort_order = next_sort_order(conn, "agg_sources")?;
     conn.execute(
-        "INSERT INTO agg_sources (name, url, user_agent, note, enabled, sort_order, refresh_interval_minutes, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        "INSERT INTO agg_sources (name, url, user_agent, note, enabled, sort_order, refresh_interval_minutes, created_at, updated_at, pause_refresh) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
             name,
             crate::secure_store::encrypt_current(url),
@@ -700,7 +705,8 @@ fn insert_source_conn(
             sort_order,
             refresh_interval_minutes,
             now,
-            now
+            now,
+            if pause_refresh { 1 } else { 0 }
         ],
     )?;
     let id = conn.last_insert_rowid();
@@ -714,7 +720,7 @@ fn update_source_conn(
     now: i64,
 ) -> rusqlite::Result<AggSourceRow> {
     conn.execute(
-        "UPDATE agg_sources SET name = ?1, url = ?2, user_agent = ?3, note = ?4, enabled = ?5, refresh_interval_minutes = ?6, updated_at = ?7 WHERE id = ?8",
+        "UPDATE agg_sources SET name = ?1, url = ?2, user_agent = ?3, note = ?4, enabled = ?5, refresh_interval_minutes = ?6, updated_at = ?7, pause_refresh = ?8 WHERE id = ?9",
         params![
             row.name,
             crate::secure_store::encrypt_current(&row.url),
@@ -723,6 +729,7 @@ fn update_source_conn(
             if row.enabled { 1 } else { 0 },
             row.refresh_interval_minutes,
             now,
+            if row.pause_refresh { 1 } else { 0 },
             row.id
         ],
     )?;
@@ -3031,6 +3038,7 @@ fn source_view(row: &AggSourceRow) -> Value {
         "userAgent": row.user_agent,
         "note": row.note,
         "enabled": row.enabled,
+        "pauseRefresh": row.pause_refresh,
         "sortOrder": row.sort_order,
         "lastFetchAt": row.last_fetch_at,
         "lastStatus": row.last_status,
@@ -3346,6 +3354,8 @@ pub struct SourceInput {
     pub user_agent: Option<String>,
     pub note: Option<String>,
     pub enabled: Option<bool>,
+    #[serde(default)]
+    pub pause_refresh: Option<bool>,
     pub refresh_interval_minutes: Option<i64>,
     #[serde(default)]
     pub skip_fetch: Option<bool>,
@@ -3507,6 +3517,7 @@ pub async fn create_source_handler(
     };
     let note = sanitize_note(input.note.as_deref());
     let enabled = input.enabled.unwrap_or(true);
+    let pause_refresh = input.pause_refresh.unwrap_or(false);
     let refresh_interval_minutes =
         match normalize_source_refresh_minutes(input.refresh_interval_minutes, 0) {
             Ok(value) => value,
@@ -3521,6 +3532,7 @@ pub async fn create_source_handler(
             &user_agent,
             &note,
             enabled,
+            pause_refresh,
             refresh_interval_minutes,
             now,
         )
@@ -3617,6 +3629,7 @@ pub async fn update_source_handler(
         Err(message) => return api_error(StatusCode::BAD_REQUEST, &message),
     }
     next.enabled = input.enabled.unwrap_or(current.enabled);
+    next.pause_refresh = input.pause_refresh.unwrap_or(current.pause_refresh);
     let now = now_ms();
     let updated = match state.db.with_conn(|conn| {
         if url_changed {
@@ -3693,6 +3706,9 @@ pub async fn refresh_source_handler(
         Ok(None) => return api_error(StatusCode::NOT_FOUND, "订阅源不存在"),
         Err(err) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
     };
+    if source.pause_refresh {
+        return api_error(StatusCode::CONFLICT, "该订阅源已暂停更新，请先在编辑中恢复更新");
+    }
     match refresh_source_inner(&state, &source).await {
         Ok(row) => {
             crate::admin::audit(
@@ -3804,14 +3820,22 @@ pub async fn refresh_all_sources_handler(
         Ok(items) => items,
         Err(err) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
     };
+    let mut skipped = 0usize;
     let targets: Vec<AggSourceRow> = sources
         .into_iter()
         .filter(|source| {
-            if let Some(ids) = &filter_ids {
-                ids.contains(&source.id) && source.enabled
-            } else {
-                source.enabled
+            let in_scope = filter_ids
+                .as_ref()
+                .map(|ids| ids.contains(&source.id))
+                .unwrap_or(true);
+            if !in_scope || !source.enabled {
+                return false;
             }
+            if source.pause_refresh {
+                skipped += 1;
+                return false;
+            }
+            true
         })
         .collect();
     let sem = Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_REFRESHES));
@@ -3855,6 +3879,7 @@ pub async fn refresh_all_sources_handler(
         "ok": true,
         "refreshed": refreshed,
         "failed": failed,
+        "skipped": skipped,
         "items": items.iter().map(source_view).collect::<Vec<_>>(),
     }))
     .into_response()
@@ -4845,7 +4870,11 @@ pub fn spawn_refresh_task(state: AppState) -> tokio::task::JoinHandle<()> {
             };
             let due_sources: Vec<AggSourceRow> = sources
                 .into_iter()
-                .filter(|source| source.enabled && source_refresh_due(source, default_minutes, now))
+                .filter(|source| {
+                    source.enabled
+                        && !source.pause_refresh
+                        && source_refresh_due(source, default_minutes, now)
+                })
                 .collect();
             if due_sources.is_empty() {
                 continue;
@@ -4877,6 +4906,7 @@ mod tests {
             user_agent: String::new(),
             note: String::new(),
             enabled: true,
+            pause_refresh: false,
             sort_order: 1,
             last_fetch_at: Some(1),
             last_status: "ok".into(),
@@ -4981,7 +5011,7 @@ mod tests {
         let db = GuardDatabase::open(":memory:").unwrap();
         let source = db
             .with_conn(|conn| {
-                insert_source_conn(conn, "机场A", "https://example.com/sub", "", "", true, 0, 1)
+                insert_source_conn(conn, "机场A", "https://example.com/sub", "", "", true, false, 0, 1)
             })
             .unwrap();
         let nodes = vec![clash_node("香港 01"), clash_node("日本 01")];
@@ -5155,7 +5185,7 @@ Connection: close
     fn stores_and_resets_profile_tokens_in_memory_db() {
         let db = GuardDatabase::open(":memory:").unwrap();
         let source = db
-            .with_conn(|conn| insert_source_conn(conn, "机场A", "https://example.com/sub", "", "", true, 0, 1))
+            .with_conn(|conn| insert_source_conn(conn, "机场A", "https://example.com/sub", "", "", true, false, 0, 1))
             .unwrap();
         let profile = db
             .with_conn(|conn| insert_profile_conn(conn, "分组", "", &[source.id], "", "", true, false, false, "default", "", true, 1))

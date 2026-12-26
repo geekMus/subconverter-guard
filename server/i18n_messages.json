@@ -3686,5 +3686,9 @@
   {
     "zh": "默认订阅命名仅支持 {brand}、{date} 与 {time} 占位符",
     "en": "Default subscription name only supports {brand}, {date} and {time} placeholders"
+  },
+  {
+    "zh": "该订阅源已暂停更新，请先在编辑中恢复更新",
+    "en": "This source is paused; resume updates in its settings first"
   }
 ]
