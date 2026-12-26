@@ -36,7 +36,7 @@ const OBFS_PASSWORD_KEY: &str = concat!("obfs-", "pass", "word");
 
 const SOURCE_COLUMNS: &str = "id, name, url, user_agent, note, enabled, sort_order, last_fetch_at, last_status, last_error, format, node_count, upload, download, total, expire_at, nodes_json, created_at, updated_at, refresh_interval_minutes, pause_refresh";
 const SOURCE_META_COLUMNS: &str = "id, name, url, user_agent, note, enabled, sort_order, last_fetch_at, last_status, last_error, format, node_count, upload, download, total, expire_at, created_at, updated_at, refresh_interval_minutes, pause_refresh";
-const PROFILE_COLUMNS: &str = "id, name, description, token, enabled, sort_order, source_ids_json, include_keywords, exclude_keywords, region_groups, prefix_source_name, dedup_nodes, node_sort, rule_config_url, last_access_at, access_count, created_at, updated_at";
+const PROFILE_COLUMNS: &str = "id, name, description, token, enabled, sort_order, source_ids_json, include_keywords, exclude_keywords, region_groups, prefix_source_name, dedup_nodes, node_sort, rule_config_url, last_access_at, access_count, created_at, updated_at, rename_nodes, keep_node_traits";
 
 const MAX_CONCURRENT_REFRESHES: usize = 8;
 const MAX_CONCURRENT_BG_REFRESHES: usize = 6;
@@ -118,6 +118,8 @@ pub struct AggProfileRow {
     pub region_groups: bool,
     pub prefix_source_name: bool,
     pub dedup_nodes: bool,
+    pub rename_nodes: bool,
+    pub keep_node_traits: bool,
     pub node_sort: String,
     pub rule_config_url: String,
     pub last_access_at: Option<i64>,
@@ -343,6 +345,8 @@ fn profile_fingerprint(profile: &AggProfileRow, sources: &[AggSourceRow]) -> u64
     profile.region_groups.hash(&mut hasher);
     profile.prefix_source_name.hash(&mut hasher);
     profile.dedup_nodes.hash(&mut hasher);
+    profile.rename_nodes.hash(&mut hasher);
+    profile.keep_node_traits.hash(&mut hasher);
     profile.node_sort.hash(&mut hasher);
     for source_id in &profile.source_ids {
         source_id.hash(&mut hasher);
@@ -541,6 +545,8 @@ fn map_profile_row(row: &Row<'_>) -> rusqlite::Result<AggProfileRow> {
         access_count: row.get(15)?,
         created_at: row.get(16)?,
         updated_at: row.get(17)?,
+        rename_nodes: row.get::<_, i64>(18)? != 0,
+        keep_node_traits: row.get::<_, i64>(19)? != 0,
     })
 }
 
@@ -882,6 +888,8 @@ fn insert_profile_conn(
     region_groups: bool,
     prefix_source_name: bool,
     dedup_nodes: bool,
+    rename_nodes: bool,
+    keep_node_traits: bool,
     node_sort: &str,
     rule_config_url: &str,
     enabled: bool,
@@ -891,7 +899,7 @@ fn insert_profile_conn(
     let sort_order = next_sort_order(conn, "agg_profiles")?;
     let source_ids_json = serde_json::to_string(source_ids).unwrap_or_else(|_| "[]".into());
     conn.execute(
-        "INSERT INTO agg_profiles (name, description, token, enabled, sort_order, source_ids_json, include_keywords, exclude_keywords, region_groups, prefix_source_name, dedup_nodes, node_sort, rule_config_url, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+        "INSERT INTO agg_profiles (name, description, token, enabled, sort_order, source_ids_json, include_keywords, exclude_keywords, region_groups, prefix_source_name, dedup_nodes, node_sort, rule_config_url, created_at, updated_at, rename_nodes, keep_node_traits) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
         params![
             name,
             description,
@@ -907,7 +915,9 @@ fn insert_profile_conn(
             normalize_node_sort(node_sort),
             rule_config_url,
             now,
-            now
+            now,
+            if rename_nodes { 1 } else { 0 },
+            if keep_node_traits { 1 } else { 0 }
         ],
     )?;
     let id = conn.last_insert_rowid();
@@ -923,7 +933,7 @@ fn update_profile_conn(
     let source_ids_json =
         serde_json::to_string(&row.source_ids).unwrap_or_else(|_| "[]".into());
     conn.execute(
-        "UPDATE agg_profiles SET name = ?1, description = ?2, enabled = ?3, source_ids_json = ?4, include_keywords = ?5, exclude_keywords = ?6, region_groups = ?7, prefix_source_name = ?8, dedup_nodes = ?9, node_sort = ?10, rule_config_url = ?11, updated_at = ?12 WHERE id = ?13",
+        "UPDATE agg_profiles SET name = ?1, description = ?2, enabled = ?3, source_ids_json = ?4, include_keywords = ?5, exclude_keywords = ?6, region_groups = ?7, prefix_source_name = ?8, dedup_nodes = ?9, node_sort = ?10, rule_config_url = ?11, updated_at = ?12, rename_nodes = ?13, keep_node_traits = ?14 WHERE id = ?15",
         params![
             row.name,
             row.description,
@@ -937,6 +947,8 @@ fn update_profile_conn(
             normalize_node_sort(&row.node_sort),
             row.rule_config_url,
             now,
+            if row.rename_nodes { 1 } else { 0 },
+            if row.keep_node_traits { 1 } else { 0 },
             row.id
         ],
     )?;
@@ -2096,6 +2108,67 @@ struct BuiltProfile {
     deduped_count: usize,
 }
 
+#[derive(Debug, Clone, serde::Deserialize)]
+struct NodeTraitRule {
+    label: String,
+    keywords: Vec<String>,
+}
+
+fn node_trait_rules() -> &'static [NodeTraitRule] {
+    static DATA: std::sync::OnceLock<Vec<NodeTraitRule>> = std::sync::OnceLock::new();
+    DATA.get_or_init(|| serde_json::from_str(include_str!("node_traits.json")).unwrap_or_default())
+}
+
+/// 从原始节点名提取至多两个优质关键词（按词表优先级）。
+fn node_traits(name: &str) -> Vec<&'static str> {
+    let lower = name.to_lowercase();
+    let mut hits: Vec<&'static str> = Vec::new();
+    for rule in node_trait_rules() {
+        if rule
+            .keywords
+            .iter()
+            .any(|keyword| lower.contains(&keyword.to_lowercase()))
+        {
+            hits.push(rule.label.as_str());
+        }
+    }
+    hits.truncate(2);
+    hits
+}
+
+/// 按「地区 + 序号（+ 特性词）」重写节点名；序号按输出顺序补零，重名追加 -2/-3。
+fn apply_auto_rename(entries: &mut [(Value, BuiltNodeMeta)], keep_traits: bool) {
+    let total = entries.len();
+    if total == 0 {
+        return;
+    }
+    let width = total.to_string().len().max(2);
+    let mut used: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for (index, (proxy, meta)) in entries.iter_mut().enumerate() {
+        let region = meta.region.trim();
+        let region = if region.is_empty() { "节点" } else { region };
+        let mut base = format!("{region} {:0width$}", index + 1, width = width);
+        if keep_traits {
+            let traits = node_traits(&meta.name);
+            if !traits.is_empty() {
+                base.push_str(" · ");
+                base.push_str(&traits.join(" · "));
+            }
+        }
+        let mut unique = base.clone();
+        let mut suffix = 2;
+        while used.contains(&unique) {
+            unique = format!("{base}-{suffix}");
+            suffix += 1;
+        }
+        used.insert(unique.clone());
+        meta.name = unique.clone();
+        if let Some(obj) = proxy.as_object_mut() {
+            obj.insert("name".into(), Value::String(unique));
+        }
+    }
+}
+
 fn proxy_network_label(proxy: &Value) -> String {
     proxy
         .as_object()
@@ -2266,6 +2339,10 @@ fn build_profile_from_sources<'a>(
             entries.sort_by_key(|a| a.1.name.to_lowercase());
         }
         _ => {}
+    }
+
+    if profile.rename_nodes {
+        apply_auto_rename(&mut entries, profile.keep_node_traits);
     }
 
     let mut region_map: HashMap<String, (u32, Vec<String>)> = HashMap::new();
@@ -3124,6 +3201,8 @@ fn profile_view(
         "regionGroups": profile.region_groups,
         "prefixSourceName": profile.prefix_source_name,
         "dedupNodes": profile.dedup_nodes,
+        "renameNodes": profile.rename_nodes,
+        "keepNodeTraits": profile.keep_node_traits,
         "nodeSort": profile.node_sort,
         "ruleConfigUrl": profile.rule_config_url,
         "nodeCount": summary.node_count,
@@ -3384,6 +3463,10 @@ pub struct ProfileInput {
     pub region_groups: Option<bool>,
     pub prefix_source_name: Option<bool>,
     pub dedup_nodes: Option<bool>,
+    #[serde(default)]
+    pub rename_nodes: Option<bool>,
+    #[serde(default)]
+    pub keep_node_traits: Option<bool>,
     pub node_sort: Option<String>,
     pub rule_config_url: Option<String>,
     pub enabled: Option<bool>,
@@ -4003,6 +4086,8 @@ pub async fn preview_profile_handler(
         region_groups: input.region_groups.unwrap_or(true),
         prefix_source_name: input.prefix_source_name.unwrap_or(false),
         dedup_nodes: input.dedup_nodes.unwrap_or(false),
+        rename_nodes: input.rename_nodes.unwrap_or(false),
+        keep_node_traits: input.keep_node_traits.unwrap_or(true),
         node_sort: normalize_node_sort(input.node_sort.as_deref().unwrap_or("default")).to_string(),
         rule_config_url: String::new(),
         last_access_at: None,
@@ -4099,6 +4184,8 @@ pub async fn create_profile_handler(
     let region_groups = input.region_groups.unwrap_or(true);
     let prefix_source_name = input.prefix_source_name.unwrap_or(false);
     let dedup_nodes = input.dedup_nodes.unwrap_or(false);
+    let rename_nodes = input.rename_nodes.unwrap_or(false);
+    let keep_node_traits = input.keep_node_traits.unwrap_or(true);
     let node_sort = normalize_node_sort(input.node_sort.as_deref().unwrap_or("default"));
     let rule_config_url = match sanitize_rule_config_url(input.rule_config_url.as_deref()) {
         Ok(value) => value,
@@ -4117,6 +4204,8 @@ pub async fn create_profile_handler(
             region_groups,
             prefix_source_name,
             dedup_nodes,
+            rename_nodes,
+            keep_node_traits,
             node_sort,
             &rule_config_url,
             enabled,
@@ -4193,6 +4282,12 @@ pub async fn update_profile_handler(
     }
     if let Some(dedup_nodes) = input.dedup_nodes {
         next.dedup_nodes = dedup_nodes;
+    }
+    if let Some(rename_nodes) = input.rename_nodes {
+        next.rename_nodes = rename_nodes;
+    }
+    if let Some(keep_node_traits) = input.keep_node_traits {
+        next.keep_node_traits = keep_node_traits;
     }
     if let Some(node_sort) = input.node_sort.as_deref() {
         next.node_sort = normalize_node_sort(node_sort).to_string();
@@ -4997,6 +5092,8 @@ mod tests {
             region_groups: true,
             prefix_source_name: false,
             dedup_nodes: false,
+            rename_nodes: false,
+            keep_node_traits: true,
             node_sort: "default".into(),
             rule_config_url: String::new(),
             last_access_at: None,
@@ -5021,7 +5118,7 @@ mod tests {
         .unwrap();
         let profile = db
             .with_conn(|conn| {
-                insert_profile_conn(conn, "分组", "", &[source.id], "", "", true, false, false, "default", "", true, 3)
+                insert_profile_conn(conn, "分组", "", &[source.id], "", "", true, false, false, false, true, "default", "", true, 3)
             })
             .unwrap();
         let first = serve_profile_by_token(&db, &profile.token, 10).unwrap().unwrap();
@@ -5188,7 +5285,7 @@ Connection: close
             .with_conn(|conn| insert_source_conn(conn, "机场A", "https://example.com/sub", "", "", true, false, 0, 1))
             .unwrap();
         let profile = db
-            .with_conn(|conn| insert_profile_conn(conn, "分组", "", &[source.id], "", "", true, false, false, "default", "", true, 1))
+            .with_conn(|conn| insert_profile_conn(conn, "分组", "", &[source.id], "", "", true, false, false, false, true, "default", "", true, 1))
             .unwrap();
         assert!(valid_token(&profile.token));
         assert_eq!(profile.token.len(), TOKEN_LEN);
@@ -5308,6 +5405,34 @@ Connection: close
         assert!(outbounds.iter().any(|o| o["type"] == "selector" && o["tag"] == "🇭🇰 香港"));
         assert!(outbounds.iter().any(|o| o["type"] == "urltest" && o["tag"] == "⚡ 自动选择"));
         assert!(outbounds.iter().any(|o| o["type"] == "direct" && o["tag"] == "direct"));
+    }
+
+    #[test]
+    fn auto_rename_uses_region_index_and_traits() {
+        let source = source_with_nodes(
+            1,
+            "机场A",
+            vec![
+                clash_node("🇭🇰 HK-01 家宽 0.5x 某某机场"),
+                clash_node("🇭🇰 香港 IEPL 高速 02"),
+                clash_node("无法识别 region 节点"),
+            ],
+        );
+        let mut profile = profile_for(vec![1]);
+        profile.rename_nodes = true;
+        profile.keep_node_traits = true;
+        let built = build_profile(&profile, &[source]);
+        let names: Vec<&str> = built.proxies.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names.len(), 3);
+        let unique: std::collections::HashSet<&&str> = names.iter().collect();
+        assert_eq!(unique.len(), names.len());
+        assert!(names.iter().any(|name| name.contains("香港 01")));
+        assert!(names.iter().any(|name| name.contains("家宽")));
+        assert!(names.iter().any(|name| name.contains("专线") && name.contains("高速")));
+        assert!(names.iter().all(|name| !name.contains("机场") && !name.contains("0.5x")));
+
+        assert_eq!(node_traits("家宽 高速 优选"), vec!["家宽", "高速"]);
+        assert!(node_traits("普通线路").is_empty());
     }
 
     #[test]

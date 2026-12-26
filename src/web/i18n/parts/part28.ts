@@ -323,6 +323,14 @@ export const part28: Record<string, string> = {
   "默认分流规则（可选）": "Default routing rules (optional)",
   "未分组": "Ungrouped",
   "按关联源合计": "Summed across linked sources",
+  "自动重命名节点": "Auto-rename nodes",
+  "按「地区 + 序号 + 特性词」重写节点名，原机场名与倍率等会被丢弃。":
+    "Rewrites node names as region + index + traits; provider names and rate multipliers are dropped.",
+  "保留特性词": "Keep trait keywords",
+  "从原名提取家宽 / 专线 / 高速 / 优选等关键词，最多保留两个。":
+    "Extracts keywords such as home broadband, dedicated line, high speed and premium from the original name, keeping at most two.",
+  "示例：🇭🇰 香港 01 · 家宽 · 高速；无法识别地区时显示为「节点 02」。":
+    "Example: 🇭🇰 Hong Kong 01 · Home broadband · High speed; unknown regions become \"Node 02\".",
   "暂停更新": "Pause updates",
   "暂停后自动刷新与手动刷新都会跳过，仍参与聚合输出。":
     "While paused, automatic and manual refreshes are skipped, but the source still contributes to aggregation output.",

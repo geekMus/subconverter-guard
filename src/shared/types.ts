@@ -1302,6 +1302,8 @@ export interface AggProfileView {
   regionGroups: boolean;
   prefixSourceName: boolean;
   dedupNodes: boolean;
+  renameNodes: boolean;
+  keepNodeTraits: boolean;
   nodeSort: AggNodeSort;
   ruleConfigUrl: string;
   nodeCount: number;
@@ -1328,6 +1330,8 @@ export interface AggProfileInput {
   regionGroups?: boolean;
   prefixSourceName?: boolean;
   dedupNodes?: boolean;
+  renameNodes?: boolean;
+  keepNodeTraits?: boolean;
   nodeSort?: AggNodeSort;
   ruleConfigUrl?: string;
   enabled?: boolean;

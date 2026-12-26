@@ -1453,6 +1453,8 @@ impl GuardDatabase {
               region_groups INTEGER NOT NULL DEFAULT 1,
               prefix_source_name INTEGER NOT NULL DEFAULT 0,
               dedup_nodes INTEGER NOT NULL DEFAULT 0,
+              rename_nodes INTEGER NOT NULL DEFAULT 0,
+              keep_node_traits INTEGER NOT NULL DEFAULT 1,
               node_sort TEXT NOT NULL DEFAULT 'default',
               rule_config_url TEXT NOT NULL DEFAULT '',
               last_access_at INTEGER,
@@ -1554,6 +1556,18 @@ impl GuardDatabase {
             "converter_instances",
             "docker_config_json",
             "TEXT NOT NULL DEFAULT '{}'",
+        )?;
+        ensure_column(
+            &conn,
+            "agg_profiles",
+            "rename_nodes",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
+        ensure_column(
+            &conn,
+            "agg_profiles",
+            "keep_node_traits",
+            "INTEGER NOT NULL DEFAULT 1",
         )?;
         ensure_column(
             &conn,
