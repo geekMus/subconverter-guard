@@ -201,23 +201,11 @@ const resetTriggerRef = ref<ComponentPublicInstance | null>(null);
 const resetCancelRef = ref<ComponentPublicInstance | null>(null);
 const targetMenuOpen = ref(false);
 const remoteMenuOpen = ref(false);
-let targetPointerStartedOnClear = false;
-let remotePointerStartedOnClear = false;
 let remotePointerIsTouch = false;
 
 function stopSelectTriggerEvent(event: Event) {
   event.preventDefault();
   event.stopPropagation();
-}
-
-function isClearIconClick(target: Element | null) {
-  return Boolean(target?.closest(".el-select__clear"));
-}
-
-// 触屏点击后清除触摸产生的悬停态，避免尾部箭头被替换成清除按钮。
-function clearTouchHoverState(host: EventTarget | null) {
-  const root = host instanceof Element ? host.querySelector(".el-select") : null;
-  root?.dispatchEvent(new MouseEvent("mouseleave"));
 }
 
 // 触屏设备首次点击只展开选项，不聚焦文本输入框；展开后再手动点击输入区域才允许弹出输入法。
@@ -227,25 +215,17 @@ function remoteSelectAllowsInput(target: Element | null, isTouch: boolean) {
 }
 
 function handleTargetSelectPointerDown(event: PointerEvent) {
-  const target = event.target as Element | null;
-  targetPointerStartedOnClear = isClearIconClick(target);
-  if (targetPointerStartedOnClear) return;
   event.preventDefault();
 }
 
 function handleRemoteSelectPointerDown(event: PointerEvent) {
   const target = event.target as Element | null;
   remotePointerIsTouch = event.pointerType === "touch";
-  remotePointerStartedOnClear = isClearIconClick(target);
-  if (remotePointerStartedOnClear) return;
   if (remoteSelectAllowsInput(target, remotePointerIsTouch)) return;
   event.preventDefault();
 }
 
 function handleTargetSelectClick(event: MouseEvent) {
-  const startedOnClear = targetPointerStartedOnClear;
-  targetPointerStartedOnClear = false;
-  if (startedOnClear) return;
   stopSelectTriggerEvent(event);
   const wasOpen = targetMenuOpen.value;
   if (!wasOpen && remoteMenuOpen.value) remoteSelectRef.value?.blur?.();
@@ -254,10 +234,7 @@ function handleTargetSelectClick(event: MouseEvent) {
 }
 
 function handleRemoteSelectClick(event: MouseEvent) {
-  const startedOnClear = remotePointerStartedOnClear;
   const isTouch = remotePointerIsTouch;
-  remotePointerStartedOnClear = false;
-  if (startedOnClear) return;
   const target = event.target as Element | null;
   if (remoteSelectAllowsInput(target, isTouch)) return;
   stopSelectTriggerEvent(event);
@@ -265,7 +242,6 @@ function handleRemoteSelectClick(event: MouseEvent) {
   if (!wasOpen && targetMenuOpen.value) targetSelectRef.value?.blur?.();
   remoteSelectRef.value?.toggleMenu?.(event);
   if (wasOpen) remoteSelectRef.value?.blur?.();
-  if (isTouch) clearTouchHoverState(event.currentTarget);
 }
 
 function blurSelectAfterPick(select: PubSelectControl | null) {
@@ -399,7 +375,9 @@ function toggleNoticesExpanded() {
 const remoteConfigValue = computed({
   get: () => form.remoteConfig ?? "",
   set: (value: string | undefined | null) => {
-    form.remoteConfig = value ?? "";
+    const next = (value ?? "").trim();
+    if (!next) return;
+    form.remoteConfig = next;
   },
 });
 const remoteConfigCustom = computed(() => {
@@ -782,6 +760,9 @@ function closeParse() {
 function confirmParse() {
   try {
     const next = parseSubPath(parseInput.value);
+    if (!next.remoteConfig.trim() && defaultRemoteConfig.value) {
+      next.remoteConfig = defaultRemoteConfig.value;
+    }
     applyForm(next);
     parseOpen.value = false;
     notify(t("已解析，参数已填入表单"));
@@ -1295,7 +1276,6 @@ onMounted(async () => {
                           filterable
                           allow-create
                           default-first-option
-                          clearable
                           :offset="POPUP_OFFSET"
                           popper-class="pub-select-popper pub-select-popper--remote"
                           :class="{ 'is-invalid': errors.remoteConfig, 'is-open': remoteMenuOpen }"
