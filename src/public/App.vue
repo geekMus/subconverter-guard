@@ -16,6 +16,8 @@ import {
   RotateCcw,
   ScanSearch,
   Scissors,
+  Server,
+  ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
   Sun,
@@ -179,6 +181,7 @@ const shortError = ref("");
 const creatingShort = ref(false);
 const { isCopied, markCopied, clearCopyFeedback } = useCopyFeedback();
 const parseOpen = ref(false);
+const safetyNoticeOpen = ref(false);
 const parseInput = ref("");
 const parseError = ref("");
 const lastInspectReport = ref<RuleInspection | null>(null);
@@ -198,23 +201,11 @@ const resetTriggerRef = ref<ComponentPublicInstance | null>(null);
 const resetCancelRef = ref<ComponentPublicInstance | null>(null);
 const targetMenuOpen = ref(false);
 const remoteMenuOpen = ref(false);
-let targetPointerStartedOnClear = false;
-let remotePointerStartedOnClear = false;
 let remotePointerIsTouch = false;
 
 function stopSelectTriggerEvent(event: Event) {
   event.preventDefault();
   event.stopPropagation();
-}
-
-function isClearIconClick(target: Element | null) {
-  return Boolean(target?.closest(".el-select__clear"));
-}
-
-// 触屏点击后清除触摸产生的悬停态，避免尾部箭头被替换成清除按钮。
-function clearTouchHoverState(host: EventTarget | null) {
-  const root = host instanceof Element ? host.querySelector(".el-select") : null;
-  root?.dispatchEvent(new MouseEvent("mouseleave"));
 }
 
 // 触屏设备首次点击只展开选项，不聚焦文本输入框；展开后再手动点击输入区域才允许弹出输入法。
@@ -224,25 +215,17 @@ function remoteSelectAllowsInput(target: Element | null, isTouch: boolean) {
 }
 
 function handleTargetSelectPointerDown(event: PointerEvent) {
-  const target = event.target as Element | null;
-  targetPointerStartedOnClear = isClearIconClick(target);
-  if (targetPointerStartedOnClear) return;
   event.preventDefault();
 }
 
 function handleRemoteSelectPointerDown(event: PointerEvent) {
   const target = event.target as Element | null;
   remotePointerIsTouch = event.pointerType === "touch";
-  remotePointerStartedOnClear = isClearIconClick(target);
-  if (remotePointerStartedOnClear) return;
   if (remoteSelectAllowsInput(target, remotePointerIsTouch)) return;
   event.preventDefault();
 }
 
 function handleTargetSelectClick(event: MouseEvent) {
-  const startedOnClear = targetPointerStartedOnClear;
-  targetPointerStartedOnClear = false;
-  if (startedOnClear) return;
   stopSelectTriggerEvent(event);
   const wasOpen = targetMenuOpen.value;
   if (!wasOpen && remoteMenuOpen.value) remoteSelectRef.value?.blur?.();
@@ -251,10 +234,7 @@ function handleTargetSelectClick(event: MouseEvent) {
 }
 
 function handleRemoteSelectClick(event: MouseEvent) {
-  const startedOnClear = remotePointerStartedOnClear;
   const isTouch = remotePointerIsTouch;
-  remotePointerStartedOnClear = false;
-  if (startedOnClear) return;
   const target = event.target as Element | null;
   if (remoteSelectAllowsInput(target, isTouch)) return;
   stopSelectTriggerEvent(event);
@@ -262,7 +242,6 @@ function handleRemoteSelectClick(event: MouseEvent) {
   if (!wasOpen && targetMenuOpen.value) targetSelectRef.value?.blur?.();
   remoteSelectRef.value?.toggleMenu?.(event);
   if (wasOpen) remoteSelectRef.value?.blur?.();
-  if (isTouch) clearTouchHoverState(event.currentTarget);
 }
 
 function blurSelectAfterPick(select: PubSelectControl | null) {
@@ -396,7 +375,9 @@ function toggleNoticesExpanded() {
 const remoteConfigValue = computed({
   get: () => form.remoteConfig ?? "",
   set: (value: string | undefined | null) => {
-    form.remoteConfig = value ?? "";
+    const next = (value ?? "").trim();
+    if (!next) return;
+    form.remoteConfig = next;
   },
 });
 const remoteConfigCustom = computed(() => {
@@ -779,6 +760,9 @@ function closeParse() {
 function confirmParse() {
   try {
     const next = parseSubPath(parseInput.value);
+    if (!next.remoteConfig.trim() && defaultRemoteConfig.value) {
+      next.remoteConfig = defaultRemoteConfig.value;
+    }
     applyForm(next);
     parseOpen.value = false;
     notify(t("已解析，参数已填入表单"));
@@ -1292,7 +1276,6 @@ onMounted(async () => {
                           filterable
                           allow-create
                           default-first-option
-                          clearable
                           :offset="POPUP_OFFSET"
                           popper-class="pub-select-popper pub-select-popper--remote"
                           :class="{ 'is-invalid': errors.remoteConfig, 'is-open': remoteMenuOpen }"
@@ -1848,10 +1831,20 @@ onMounted(async () => {
         </TabPanelTransition>
       </div>
 
-      <footer v-if="versionProvider || serviceVersion" class="pub-footer" :aria-label="t('站点信息')">
+      <footer class="pub-footer" :aria-label="t('站点信息')">
         <span v-if="versionProvider" class="pub-footer__copyright">© {{ currentYear }} {{ versionProvider }}</span>
         <span v-if="versionProvider && serviceVersion" class="pub-footer__sep" aria-hidden="true">·</span>
         <span v-if="serviceVersion" class="pub-footer__version">{{ serviceVersion }}</span>
+        <span v-if="versionProvider || serviceVersion" class="pub-footer__sep" aria-hidden="true">·</span>
+        <button
+          type="button"
+          class="pub-footer__safety"
+          aria-haspopup="dialog"
+          @click="safetyNoticeOpen = true"
+        >
+          <ShieldAlert aria-hidden="true" />
+          <span>{{ t("安全与使用须知") }}</span>
+        </button>
       </footer>
     </div>
 
@@ -1890,6 +1883,70 @@ onMounted(async () => {
           @click="confirmParse"
         >
           {{ t("解析并填入") }}
+        </el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog
+      v-model="safetyNoticeOpen"
+      class="pub-dialog pub-safety-dialog"
+      width="480px"
+      align-center
+      :title="t('安全与使用须知')"
+    >
+      <div class="pub-safety-hero" role="note">
+        <span class="pub-safety-hero__badge" aria-hidden="true">
+          <ShieldAlert />
+        </span>
+        <div class="pub-safety-hero__copy">
+          <p class="pub-safety-hero__title">
+            {{ t("在线转换涉及订阅链路转发，请务必知悉风险") }}
+          </p>
+          <p class="pub-safety-hero__sub">
+            {{ t("无论服务是否完成认证，使用前均建议确认站点可信度。") }}
+          </p>
+        </div>
+      </div>
+
+      <ul class="pub-safety-list">
+        <li class="pub-safety-item">
+          <span class="pub-safety-item__icon is-info" aria-hidden="true">
+            <Server />
+          </span>
+          <div class="pub-safety-item__body">
+            <p class="pub-safety-item__title">{{ t("链路经由服务端处理") }}</p>
+            <p class="pub-safety-item__desc">
+              {{ t("订阅链接与节点配置会经由当前服务及上游转换后端处理，服务端具备接触或记录请求链接的能力，存在泄露风险。") }}
+            </p>
+          </div>
+        </li>
+        <li class="pub-safety-item">
+          <span class="pub-safety-item__icon is-warn" aria-hidden="true">
+            <ShieldAlert />
+          </span>
+          <div class="pub-safety-item__body">
+            <p class="pub-safety-item__title">{{ t("请仅使用可信服务") }}</p>
+            <p class="pub-safety-item__desc">
+              {{ t("请仅在完全信任的服务或自建实例上使用；切勿将敏感或高价值订阅链接提交至不明来源的公开转换站。") }}
+            </p>
+          </div>
+        </li>
+        <li class="pub-safety-item">
+          <span class="pub-safety-item__icon is-ok" aria-hidden="true">
+            <ShieldCheck />
+          </span>
+          <div class="pub-safety-item__body">
+            <p class="pub-safety-item__title">{{ t("降低暴露建议") }}</p>
+            <p class="pub-safety-item__desc">
+              {{ t("对外分享时优先使用短链隐藏原始链接；对隐私要求较高的场景，推荐自行部署 Subgate 实例。") }}
+            </p>
+          </div>
+        </li>
+      </ul>
+
+      <template #footer>
+        <el-button type="primary" class="pub-safety-confirm" @click="safetyNoticeOpen = false">
+          {{ t("我已了解") }}
         </el-button>
       </template>
     </el-dialog>

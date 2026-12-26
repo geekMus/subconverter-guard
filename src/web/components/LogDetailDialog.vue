@@ -2,8 +2,9 @@
 import { t } from "@shared/i18n";
 import type { BlacklistType, RequestLogRecord } from "@shared/types";
 import { RefreshCw, ShieldBan } from "lucide-vue-next";
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { api } from "../api";
+import { STAR_STATUS_EVENT, URL_MASK_EVENT } from "../composables/useStarStatus";
 import { formatFullTime } from "../format";
 import { ensureIpGeo } from "../ipGeo";
 import RequestLogDetail from "./RequestLogDetail.vue";
@@ -80,6 +81,31 @@ function onClosed() {
   error.value = "";
   emit("closed");
 }
+
+async function handleMaskRefresh() {
+  if (!props.open) return;
+  const id = currentLog.value?.id ?? props.logId;
+  if (id === null || id === undefined) return;
+  const seq = ++loadSeq;
+  try {
+    const log = await api.logDetail(id);
+    if (seq !== loadSeq || !props.open) return;
+    currentLog.value = log;
+    void ensureIpGeo([log.clientIp]);
+  } catch {
+    // 保留当前详情视图，避免刷新偶发失败清空界面。
+  }
+}
+
+onMounted(() => {
+  window.addEventListener(STAR_STATUS_EVENT, handleMaskRefresh);
+  window.addEventListener(URL_MASK_EVENT, handleMaskRefresh);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener(STAR_STATUS_EVENT, handleMaskRefresh);
+  window.removeEventListener(URL_MASK_EVENT, handleMaskRefresh);
+});
 </script>
 
 <template>

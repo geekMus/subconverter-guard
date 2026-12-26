@@ -564,18 +564,17 @@ export interface RuntimeSettings {
   proxyMode: "system" | "direct" | "proxy";
   proxyUrl: string;
   proxyBypass: string;
+  maskSubscriptionUrls: boolean;
   starGate: StarGateSettings;
 }
 
-/** GitHub Star 验证配置：Device Flow 零 scope，protectedFeatures 为空表示不限制任何功能。 */
+/** GitHub Star 验证配置（Device Flow；仅保留可选的 Client ID / 仓库覆盖）。 */
 export interface StarGateSettings {
-  enabled: boolean;
   clientId: string;
   repo: string;
-  protectedFeatures: string[];
 }
 
-/** 当前后台会话的验证结果（不含任何 GitHub 令牌）。 */
+/** 当前后台验证结果（不含任何 GitHub 令牌）。 */
 export interface StarSessionView {
   login: string;
   avatarUrl: string;
@@ -586,13 +585,14 @@ export interface StarSessionView {
 }
 
 export interface StarGateStatus {
-  enabled: boolean;
+  maskSubscriptionUrls: boolean;
+  subscriptionUrlsMasked: boolean;
+  rechecking?: boolean;
   clientId: string;
   clientIdSource: "settings" | "env" | "builtin" | "none";
   repo: string;
   repoSource: "settings" | "env" | "builtin" | "none";
   owner: string | null;
-  protectedFeatures: string[];
   session: StarSessionView | null;
 }
 
@@ -797,6 +797,8 @@ export interface AuthState {
   version?: string;
   brandName?: string;
   brandIcon?: string;
+  maskSubscriptionUrls?: boolean;
+  subscriptionUrlsMasked?: boolean;
 }
 
 export interface BackendUpsert {
@@ -985,6 +987,14 @@ export interface VersionCheckResponse {
   imageUrl: string;
   source: string;
   error: string | null;
+  commit?: string;
+  branch?: string;
+  os?: string;
+  arch?: string;
+  releaseTitle?: string | null;
+  releaseNotes?: string | null;
+  releaseUrl?: string | null;
+  publishedAt?: string | null;
 }
 
 export interface ConverterCatalogResponse {

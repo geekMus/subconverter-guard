@@ -21,7 +21,6 @@ import type {
 } from "@shared/types";
 import {
   ArrowLeft,
-  CheckCircle2,
   CircleAlert,
   Clock,
   Eye,
@@ -45,6 +44,7 @@ import {
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
+import { useCopyFeedback } from "../composables/useCopyFeedback";
 import { formatFullTime, formatTime } from "../format";
 import { POPUP_OFFSET } from "../popupOffset";
 import { planGroupRemoval, type GroupRemovalStrategy } from "../ruleGroups";
@@ -770,6 +770,9 @@ function locateRuleValue(ruleValue: string) {
   }
 }
 
+const INI_COPY_KEY = "rule-ini";
+const { isCopied, markCopied } = useCopyFeedback();
+
 async function copyRenderedIni() {
   if (!preview.value?.renderedIni) {
     await fetchPreview();
@@ -777,6 +780,7 @@ async function copyRenderedIni() {
   if (!preview.value?.renderedIni) return;
   try {
     await copyToClipboard(preview.value.renderedIni);
+    markCopied(INI_COPY_KEY);
     emit("notify", t("已复制 INI 内容"), "ok");
   } catch {
     emit("notify", t("复制失败，请手动复制"), "err");
@@ -1465,8 +1469,8 @@ onBeforeUnmount(() => {
     :class="{ 'st-rule-page--studio': view === 'workspace' }"
   >
     <template v-if="view === 'library'">
-      <section class="st-card flex flex-wrap items-start justify-between gap-3 p-4">
-        <div class="st-card-head-main items-start">
+      <section class="st-card st-page-intro">
+        <div class="st-card-head-main st-page-intro-main">
           <span class="st-head-icon st-head-icon--blue">
             <FileText class="h-3.5 w-3.5" />
           </span>
@@ -1477,7 +1481,7 @@ onBeforeUnmount(() => {
             </p>
           </div>
         </div>
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="st-page-intro-actions">
           <UiButton
             v-if="rulesLoaded && !hasPresetRule"
             type="button"
@@ -1496,36 +1500,26 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div class="st-card sg-lib-stat">
-          <span class="st-head-icon st-head-icon--blue"><FileText class="h-3.5 w-3.5" /></span>
-          <div class="min-w-0">
-            <p class="text-[11px] text-ink-3">{{ t("规则总数") }}</p>
-            <p class="mono text-[18px] font-semibold leading-tight text-ink">{{ libraryStats.total }}</p>
+      <section class="st-card st-stats-card" :aria-label="t('规则工作台')">
+        <div class="st-stats-grid">
+          <div class="st-stat-cell">
+            <p class="st-stat-label">{{ t("规则总数") }}</p>
+            <p class="st-stat-value">{{ libraryStats.total }}</p>
+          </div>
+          <div class="st-stat-cell">
+            <p class="st-stat-label">{{ t("已发布") }}</p>
+            <p class="st-stat-value">{{ libraryStats.published }}</p>
+          </div>
+          <div class="st-stat-cell">
+            <p class="st-stat-label">{{ t("草稿") }}</p>
+            <p class="st-stat-value">{{ libraryStats.draft }}</p>
+          </div>
+          <div class="st-stat-cell">
+            <p class="st-stat-label">{{ t("已加入规则配置") }}</p>
+            <p class="st-stat-value">{{ libraryStats.exposed }}</p>
           </div>
         </div>
-        <div class="st-card sg-lib-stat">
-          <span class="st-head-icon st-head-icon--green"><CheckCircle2 class="h-3.5 w-3.5" /></span>
-          <div class="min-w-0">
-            <p class="text-[11px] text-ink-3">{{ t("已发布") }}</p>
-            <p class="mono text-[18px] font-semibold leading-tight text-ink">{{ libraryStats.published }}</p>
-          </div>
-        </div>
-        <div class="st-card sg-lib-stat">
-          <span class="st-head-icon st-head-icon--amber"><Pencil class="h-3.5 w-3.5" /></span>
-          <div class="min-w-0">
-            <p class="text-[11px] text-ink-3">{{ t("草稿") }}</p>
-            <p class="mono text-[18px] font-semibold leading-tight text-ink">{{ libraryStats.draft }}</p>
-          </div>
-        </div>
-        <div class="st-card sg-lib-stat">
-          <span class="st-head-icon st-head-icon--teal"><Globe class="h-3.5 w-3.5" /></span>
-          <div class="min-w-0">
-            <p class="text-[11px] text-ink-3">{{ t("已加入规则配置") }}</p>
-            <p class="mono text-[18px] font-semibold leading-tight text-ink">{{ libraryStats.exposed }}</p>
-          </div>
-        </div>
-      </div>
+      </section>
 
       <section class="st-card sg-lib-card">
         <div class="sg-lib-toolbar-wrap">
@@ -2014,6 +2008,7 @@ onBeforeUnmount(() => {
           :validation-error="validationError"
           :preview="preview"
           :preview-loading="previewLoading"
+          :ini-copied="isCopied(INI_COPY_KEY)"
           :route-testing="routeTesting"
           :route-test-input="routeTestInput"
           :diff="diffSummary"
@@ -2325,11 +2320,12 @@ onBeforeUnmount(() => {
 
 .sg-rule-actions {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  flex-wrap: nowrap;
   flex: 0 0 auto;
-  align-items: stretch;
-  align-self: stretch;
-  justify-content: center;
+  align-items: center;
+  align-self: center;
+  justify-content: flex-end;
   gap: 6px;
   padding-left: 16px;
   border-left: 1px solid var(--st-line);
@@ -2538,18 +2534,6 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 
-.sg-lib-stat {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 14px;
-  border: 1px solid var(--st-line);
-  border-radius: var(--st-r-xl);
-  background: var(--st-bg);
-  box-shadow: var(--st-shadow-1);
-  color: inherit;
-}
-
 .sg-lib-card {
   overflow: hidden;
 }
@@ -2702,9 +2686,9 @@ onBeforeUnmount(() => {
 
 .sg-rule-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 148px;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 20px;
-  align-items: stretch;
+  align-items: center;
   padding: 16px 18px;
 }
 
@@ -2835,7 +2819,7 @@ onBeforeUnmount(() => {
 }
 
 .sg-rule-actions :deep(.el-button) {
-  width: 100%;
+  width: auto;
   min-height: 32px;
   justify-content: center;
 }

@@ -13,6 +13,7 @@ import {
 } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { api, type LogQueryParams } from "../api";
+import { URL_MASK_EVENT, STAR_STATUS_EVENT } from "../composables/useStarStatus";
 import { ensureIpGeo, ipGeoText } from "../ipGeo";
 import {
   ACTION_META,
@@ -470,11 +471,19 @@ async function initialize() {
   ready.value = true;
 }
 
+function handleVisibilityRefresh() {
+  void fetchLogs(page.value);
+}
+
 onMounted(() => {
+  window.addEventListener(URL_MASK_EVENT, handleVisibilityRefresh);
+  window.addEventListener(STAR_STATUS_EVENT, handleVisibilityRefresh);
   void initialize();
 });
 
 onBeforeUnmount(() => {
+  window.removeEventListener(URL_MASK_EVENT, handleVisibilityRefresh);
+  window.removeEventListener(STAR_STATUS_EVENT, handleVisibilityRefresh);
   disconnectSse();
 });
 </script>

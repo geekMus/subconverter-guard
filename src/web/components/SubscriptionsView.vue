@@ -1,11 +1,17 @@
 <script setup lang="ts">
 import { localeTag, t } from "@shared/i18n";
 import type { BlacklistType, SubscriptionInsight } from "@shared/types";
-import { Check, ChevronRight, Copy, Eye, Gauge, RefreshCw, Search, ShieldBan } from "lucide-vue-next";
-import { computed, onMounted, ref, watch } from "vue";
+import { Check, ChevronRight, Copy, Eye, Gauge, Lock, RefreshCw, Search, ShieldBan } from "lucide-vue-next";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
 import { useCopyFeedback } from "../composables/useCopyFeedback";
+import {
+  isMaskedUrl,
+  STAR_STATUS_EVENT,
+  URL_MASK_EVENT,
+  useStarStatus,
+} from "../composables/useStarStatus";
 import { formatBytes, formatShortTime, formatTime, formatTimeWindow } from "../format";
 import DataTable from "./ui/DataTable.vue";
 import EmptyState from "./ui/EmptyState.vue";
@@ -27,12 +33,24 @@ const emit = defineEmits<{
 }>();
 
 const { isCopied, markCopied } = useCopyFeedback();
+const { subscriptionUrlsMasked, isStarVerified, unlockSubscriptionUrls } = useStarStatus();
+
+function handleMaskRefresh() {
+  void load();
+}
+
+function unlockFromSubscriptions() {
+  void unlockSubscriptionUrls((msg, tone) => emit("notify", msg, tone));
+}
 
 const items = ref<SubscriptionInsight[]>([]);
 const urlDialogItem = ref<SubscriptionInsight | null>(null);
 const urlDialogOpen = ref(false);
 
 function displayTitle(item: SubscriptionInsight): string {
+  if (item.subId && isMaskedUrl(item.subId) && item.domains[0]) {
+    return `${item.domains[0]} · ${item.subId}`;
+  }
   return item.subId || item.subUrls[0] || item.domains[0] || t("未知订阅");
 }
 
@@ -313,8 +331,8 @@ function onUrlDialogClosed() {
 }
 
 function banPayloadFor(item: SubscriptionInsight): { type: BlacklistType; pattern: string } | null {
-  if (item.subId) return { type: "sub_id", pattern: item.subId };
-  if (item.subUrls[0]) return { type: "url", pattern: item.subUrls[0] };
+  if (item.subId && !isMaskedUrl(item.subId)) return { type: "sub_id", pattern: item.subId };
+  if (item.subUrls[0] && !isMaskedUrl(item.subUrls[0])) return { type: "url", pattern: item.subUrls[0] };
   if (item.domains[0]) return { type: "domain", pattern: item.domains[0] };
   return null;
 }
@@ -354,7 +372,23 @@ async function load() {
   loading.value = true;
   try {
     const result = await api.subscriptions(hours.value, SUBSCRIPTION_LIMIT);
-    if (seq === loadSeq) items.value = result;
+    if (seq === loadSeq) {
+      items.value = result;
+      if (urlDialogOpen.value && urlDialogItem.value) {
+        const prev = urlDialogItem.value;
+        const refreshed =
+          result.find((entry) => prev.latestLogId > 0 && entry.latestLogId === prev.latestLogId) ??
+          result.find((entry) => entry.key === prev.key) ??
+          result.find(
+            (entry) =>
+              entry.domains[0] &&
+              entry.domains[0] === prev.domains[0] &&
+              entry.requests === prev.requests &&
+              entry.subUrls.length === prev.subUrls.length,
+          );
+        if (refreshed) urlDialogItem.value = refreshed;
+      }
+    }
   } catch (err) {
     if (seq === loadSeq) {
       emit(
@@ -378,7 +412,14 @@ watch(hours, () => {
 });
 
 onMounted(() => {
+  window.addEventListener(STAR_STATUS_EVENT, handleMaskRefresh);
+  window.addEventListener(URL_MASK_EVENT, handleMaskRefresh);
   void load();
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener(STAR_STATUS_EVENT, handleMaskRefresh);
+  window.removeEventListener(URL_MASK_EVENT, handleMaskRefresh);
 });
 </script>
 
@@ -425,6 +466,22 @@ onMounted(() => {
         </div>
       </div>
     </section>
+
+    <div v-if="subscriptionUrlsMasked" class="st-card st-mask-banner">
+      <div class="st-mask-banner__main">
+        <Lock class="h-3.5 w-3.5 shrink-0 text-warn" />
+        <span>
+          {{
+            isStarVerified
+              ? t("当前已开启订阅地址脱敏（仅保留域名），可在「系统 → 安全与维护」关闭。")
+              : t("订阅地址默认已打码（仅保留域名），完成 GitHub Star 验证后可关闭脱敏查看完整地址。")
+          }}
+        </span>
+      </div>
+      <UiButton variant="primary" size="sm" class="st-mask-banner__btn" @click="unlockFromSubscriptions">
+        {{ t("解锁") }}
+      </UiButton>
+    </div>
 
     <div class="st-card st-toolbar-card">
       <div class="st-subs-filters flex flex-wrap items-end gap-2">
@@ -667,6 +724,7 @@ onMounted(() => {
           <div class="mono break-all text-[11px] leading-relaxed text-ink">{{ u }}</div>
           <div class="mt-2 flex flex-wrap items-center gap-1">
             <UiButton
+              v-if="!isMaskedUrl(u)"
               @click="copyText(u, `url:${u}`)"
               variant="ghost"
               size="sm"
@@ -678,12 +736,22 @@ onMounted(() => {
               {{ isCopied(`url:${u}`) ? t("已复制") : t("复制地址") }}
             </UiButton>
             <UiButton
+              v-if="!isMaskedUrl(u)"
               @click="banUrlFromDialog(u)"
               variant="ghost"
               size="sm"
               class="h-7 px-2 text-[0.72rem] hover:text-danger"
             >
               <ShieldBan class="h-3 w-3" /> {{ t("加入黑名单") }}
+            </UiButton>
+            <UiButton
+              v-else
+              @click="unlockFromSubscriptions"
+              variant="ghost"
+              size="sm"
+              class="h-7 px-2 text-[0.72rem]"
+            >
+              <Lock class="h-3 w-3" /> {{ t("解锁") }}
             </UiButton>
           </div>
         </div>
@@ -693,3 +761,48 @@ onMounted(() => {
     </template>
   </div>
 </template>
+
+<style scoped>
+.st-mask-banner {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 10px 14px;
+}
+
+.st-mask-banner__main {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--st-ink-2);
+}
+
+.st-mask-banner__main svg {
+  margin-top: 2px;
+}
+
+.st-mask-banner__btn {
+  flex: none;
+}
+
+@media (max-width: 639px) {
+  .st-mask-banner {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+
+  .st-mask-banner__btn {
+    width: 100%;
+    min-height: 36px;
+    justify-content: center;
+  }
+}
+</style>

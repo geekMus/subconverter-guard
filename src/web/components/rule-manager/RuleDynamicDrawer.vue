@@ -9,6 +9,7 @@ import { ChevronDown, ChevronUp, Plus, Sparkles, Trash2 } from "lucide-vue-next"
 import { computed, nextTick, ref } from "vue";
 import { formatRegionPreview } from "./ruleStudio";
 import UiButton from "../ui/UiButton.vue";
+import UiCollapse from "../ui/UiCollapse.vue";
 import UiSelect from "../ui/UiSelect.vue";
 import UiSwitch from "../ui/UiSwitch.vue";
 
@@ -358,7 +359,8 @@ function removeAlias(index: number) {
           <ChevronUp v-if="advancedRemovedOpen" class="h-3.5 w-3.5 shrink-0 text-ink-3" />
           <ChevronDown v-else class="h-3.5 w-3.5 shrink-0 text-ink-3" />
         </button>
-        <div v-if="advancedRemovedOpen" class="mt-2 space-y-2">
+        <UiCollapse :open="advancedRemovedOpen">
+          <div class="space-y-2 pt-2">
           <div v-if="!disabled" class="flex gap-2">
             <el-input
               v-model="patternDraft"
@@ -388,6 +390,7 @@ function removeAlias(index: number) {
             </span>
           </div>
         </div>
+        </UiCollapse>
       </div>
     </section>
 
@@ -477,7 +480,8 @@ function removeAlias(index: number) {
         <ChevronUp v-if="templateOpen" class="h-4 w-4 shrink-0 text-ink-3" />
         <ChevronDown v-else class="h-4 w-4 shrink-0 text-ink-3" />
       </button>
-      <div v-if="templateOpen" class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <UiCollapse :open="templateOpen">
+        <div class="grid grid-cols-1 gap-3 pt-3 sm:grid-cols-2">
         <div>
           <label class="st-label">{{ t("测速类型") }}</label>
           <UiSelect
@@ -512,6 +516,7 @@ function removeAlias(index: number) {
           <el-input v-model="timeoutValue" :disabled="disabled" class="mono" :aria-label="t('超时（毫秒）')" @blur="emit('validate')" />
         </div>
       </div>
+      </UiCollapse>
     </section>
 
     <section class="sg-dyn-card">
@@ -523,7 +528,8 @@ function removeAlias(index: number) {
         <ChevronUp v-if="aliasesOpen" class="h-4 w-4 shrink-0 text-ink-3" />
         <ChevronDown v-else class="h-4 w-4 shrink-0 text-ink-3" />
       </button>
-      <div v-if="aliasesOpen" class="mt-3 space-y-2">
+      <UiCollapse :open="aliasesOpen">
+        <div class="space-y-2 pt-3">
         <div v-for="(alias, idx) in modelValue.regionAliases" :key="idx" class="flex items-center gap-2">
           <el-input
             :ref="(el: unknown) => setAliasTokenRef(idx, el)"
@@ -563,6 +569,7 @@ function removeAlias(index: number) {
           {{ t("添加识别词") }}
         </UiButton>
       </div>
+      </UiCollapse>
     </section>
   </div>
 </template>

@@ -60,7 +60,15 @@ import ConfirmDialog from "./components/ui/ConfirmDialog.vue";
 import LocaleToggle from "./components/ui/LocaleToggle.vue";
 import TabPanelTransition from "./components/ui/TabPanelTransition.vue";
 import ThemeToggle from "./components/ui/ThemeToggle.vue";
+import StarVerifyDialog from "./components/StarVerifyDialog.vue";
+import UiDialog from "./components/ui/UiDialog.vue";
 import VersionDialog from "./components/VersionDialog.vue";
+import {
+  clearAfterVerifyCallback,
+  consumeAfterVerifyCallback,
+  OPEN_STAR_VERIFY_EVENT,
+  useStarStatus,
+} from "./composables/useStarStatus";
 
 // 非首屏页面按需加载，减小登录后首屏脚本与内存占用。
 function lazyView(loader: () => Promise<{ default: Component }>) {
@@ -195,7 +203,9 @@ watch(activeTab, (tab) => {
 const checkingAuth = ref(true);
 const authenticated = ref(false);
 const authRequired = ref(false);
+const { starStatus, applyMaskState, loadStarStatus } = useStarStatus();
 const usingDefaultPassword = ref(false);
+const globalStarVerifyOpen = ref(false);
 const appVersion = ref("");
 const versionDialogOpen = ref(false);
 const versionCheckLoading = ref(false);
@@ -393,6 +403,55 @@ function scrollToPasswordSection() {
   void nextTick(attempt);
 }
 
+function scrollToStarSection() {
+  const deadline = Date.now() + 2000;
+  const attempt = () => {
+    const section = document.getElementById("system-star");
+    if (section) {
+      section.scrollIntoView({ block: "start", behavior: "smooth" });
+    } else if (Date.now() < deadline) {
+      window.setTimeout(attempt, 60);
+    }
+  };
+  void nextTick(attempt);
+}
+
+function openStarSettings() {
+  versionDialogOpen.value = false;
+  selectTab("system", scrollToStarSection);
+}
+
+function handleOpenGlobalStarVerify() {
+  globalStarVerifyOpen.value = true;
+}
+
+function handleGlobalStarVerifyOpenChange(open: boolean) {
+  globalStarVerifyOpen.value = open;
+  if (!open) clearAfterVerifyCallback();
+}
+
+async function handleGlobalStarVerified() {
+  const current = starStatus.value?.session;
+  if (current && (current.starred || current.ownerExempt)) {
+    const cb = consumeAfterVerifyCallback();
+    if (cb) cb();
+    void loadStarStatus();
+    return;
+  }
+  await loadStarStatus();
+  const session = starStatus.value?.session;
+  if (session && (session.starred || session.ownerExempt)) {
+    const cb = consumeAfterVerifyCallback();
+    if (cb) cb();
+  }
+}
+
+function handleGlobalStarOpenNetwork() {
+  globalStarVerifyOpen.value = false;
+  clearAfterVerifyCallback();
+  selectTab("network");
+}
+
 function goChangePassword() {
   selectTab("system", scrollToPasswordSection);
 }
@@ -474,6 +533,11 @@ async function checkAuth() {
     applyVersion(state.version);
     applyBranding(state);
     if (state.authenticated) {
+      applyMaskState(
+        state.maskSubscriptionUrls ?? true,
+        state.subscriptionUrlsMasked ?? true,
+      );
+      void loadStarStatus();
       ensureVersionCheck();
       await refreshOverview();
       startBackgroundRefresh();
@@ -490,11 +554,16 @@ async function handleAuthenticated(state?: AuthState) {
   if (state) {
     applyVersion(state.version);
     applyBranding(state);
+    applyMaskState(
+      state.maskSubscriptionUrls ?? true,
+      state.subscriptionUrlsMasked ?? true,
+    );
   }
   usingDefaultPassword.value = Boolean(state?.usingDefaultPassword);
   authenticated.value = true;
   authRequired.value = true;
   workspaceBooting.value = true;
+  void loadStarStatus();
   ensureVersionCheck();
   try {
     await refreshOverview();
@@ -509,6 +578,7 @@ async function performLogout() {
   await api.logout().catch(() => {});
   authenticated.value = false;
   usingDefaultPassword.value = false;
+  globalStarVerifyOpen.value = false;
   workspaceBooting.value = false;
   drawerOpen.value = false;
   activeTab.value = "overview";
@@ -534,6 +604,7 @@ function handleAuthExpired() {
   stopBackgroundRefresh();
   authenticated.value = false;
   usingDefaultPassword.value = false;
+  globalStarVerifyOpen.value = false;
   workspaceBooting.value = false;
   authRequired.value = true;
   stats.value = null;
@@ -627,11 +698,13 @@ function resetSubscriptionDetail() {
 
 function handleConfigImported() {
   refreshOverview();
+  void loadStarStatus();
 }
 
 onMounted(() => {
   window.addEventListener("sg-auth-expired", handleAuthExpired);
   window.addEventListener("beforeunload", handleBeforeUnload);
+  window.addEventListener(OPEN_STAR_VERIFY_EVENT, handleOpenGlobalStarVerify);
   document.addEventListener("keydown", handleDocumentKeydown);
   document.addEventListener("visibilitychange", handleVisibilityChange);
   checkAuth();
@@ -641,6 +714,7 @@ onBeforeUnmount(() => {
   stopBackgroundRefresh();
   window.removeEventListener("sg-auth-expired", handleAuthExpired);
   window.removeEventListener("beforeunload", handleBeforeUnload);
+  window.removeEventListener(OPEN_STAR_VERIFY_EVENT, handleOpenGlobalStarVerify);
   document.removeEventListener("keydown", handleDocumentKeydown);
   document.removeEventListener("visibilitychange", handleVisibilityChange);
 });
@@ -971,9 +1045,30 @@ onBeforeUnmount(() => {
       :open="versionDialogOpen"
       :info="versionCheckInfo"
       :loading="versionCheckLoading"
+      :backend-count="pool?.items.length ?? 0"
       @update:open="versionDialogOpen = $event"
       @refresh="refreshVersionCheck"
+      @open-star-settings="openStarSettings"
+      @open-network="versionDialogOpen = false; selectTab('network')"
+      @notify="notify"
     />
+
+    <UiDialog
+      :open="globalStarVerifyOpen"
+      :title="t('GitHub Star 验证')"
+      :description="t('使用 GitHub Device Flow 零权限验证')"
+      size="sm"
+      @update:open="handleGlobalStarVerifyOpenChange"
+    >
+      <StarVerifyDialog
+        v-if="globalStarVerifyOpen"
+        :repo="starStatus?.repo || 'geekMus/subgate'"
+        @verified="handleGlobalStarVerified"
+        @close="handleGlobalStarVerifyOpenChange(false)"
+        @open-network="handleGlobalStarOpenNetwork"
+        @notify="notify"
+      />
+    </UiDialog>
 
     <LogDetailDialog
       :open="logDetail.open"

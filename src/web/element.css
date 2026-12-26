@@ -645,7 +645,7 @@ html.dark {
 }
 
 .el-select .el-select__clear:hover {
-  background: color-mix(in srgb, var(--st-text) 10%, transparent);
+  background: color-mix(in srgb, var(--st-ink) 10%, transparent);
 }
 
 /* Icon-only buttons (replaces native .st-icon-btn) */

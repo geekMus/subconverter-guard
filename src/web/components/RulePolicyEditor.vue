@@ -8,6 +8,7 @@ import type {
 import { ChevronDown, ChevronUp, Plus, Trash2 } from "lucide-vue-next";
 import { computed, reactive, ref, watch } from "vue";
 import UiButton from "./ui/UiButton.vue";
+import UiCollapse from "./ui/UiCollapse.vue";
 import UiSelect from "./ui/UiSelect.vue";
 import UiSwitch from "./ui/UiSwitch.vue";
 
@@ -402,63 +403,65 @@ function onSelectorTextInput(key: SelectorKey, value: string) {
         </div>
         <component :is="templateOpen ? ChevronUp : ChevronDown" class="h-4 w-4 shrink-0 text-ink-3" />
       </button>
-      <div v-if="templateOpen" class="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        <div>
-          <label class="st-label">{{ t("模板类型") }}</label>
-          <UiSelect
-            v-model="modelValue.regionGroupTemplate.type"
-            :options="TEMPLATE_TYPE_OPTIONS"
-            :disabled="disabled"
-            :aria-label="t('地区组模板类型')"
-          />
+      <UiCollapse :open="templateOpen">
+        <div class="grid grid-cols-1 gap-4 pt-3 sm:grid-cols-2 xl:grid-cols-3">
+          <div>
+            <label class="st-label">{{ t("模板类型") }}</label>
+            <UiSelect
+              v-model="modelValue.regionGroupTemplate.type"
+              :options="TEMPLATE_TYPE_OPTIONS"
+              :disabled="disabled"
+              :aria-label="t('地区组模板类型')"
+            />
+          </div>
+          <div>
+            <label class="st-label">{{ t("测试地址") }}</label>
+            <el-input
+              v-model="modelValue.regionGroupTemplate.url"
+              :disabled="disabled || modelValue.regionGroupTemplate.type === 'select'"
+              :aria-label="t('地区组测试地址')"
+              class="mono"
+              placeholder="http://www.gstatic.com/generate_204"
+            />
+          </div>
+          <div>
+            <label class="st-label">{{ t("测速间隔（秒）") }}</label>
+            <el-input-number
+              v-model="modelValue.regionGroupTemplate.interval"
+              :disabled="disabled || modelValue.regionGroupTemplate.type === 'select'"
+              :min="10"
+              :max="86400"
+              :step="10"
+              :aria-label="t('测速间隔（秒）')"
+              class="st-el-number mono"
+            />
+          </div>
+          <div>
+            <label class="st-label">{{ t("测速超时（秒）") }}</label>
+            <el-input-number
+              v-model="timeoutValue"
+              :disabled="disabled || modelValue.regionGroupTemplate.type === 'select'"
+              :min="1"
+              :max="120"
+              :aria-label="t('测速超时（秒）')"
+              class="st-el-number mono"
+            />
+            <p class="st-hint">{{ t("留空使用客户端默认超时") }}</p>
+          </div>
+          <div>
+            <label class="st-label">{{ t("测速容差（毫秒）") }}</label>
+            <el-input-number
+              v-model="modelValue.regionGroupTemplate.tolerance"
+              :disabled="disabled || modelValue.regionGroupTemplate.type === 'select'"
+              :min="0"
+              :max="5000"
+              :step="10"
+              :aria-label="t('测速容差（毫秒）')"
+              class="st-el-number mono"
+            />
+          </div>
         </div>
-        <div>
-          <label class="st-label">{{ t("测试地址") }}</label>
-          <el-input
-            v-model="modelValue.regionGroupTemplate.url"
-            :disabled="disabled || modelValue.regionGroupTemplate.type === 'select'"
-            :aria-label="t('地区组测试地址')"
-            class="mono"
-            placeholder="http://www.gstatic.com/generate_204"
-          />
-        </div>
-        <div>
-          <label class="st-label">{{ t("测速间隔（秒）") }}</label>
-          <el-input-number
-            v-model="modelValue.regionGroupTemplate.interval"
-            :disabled="disabled || modelValue.regionGroupTemplate.type === 'select'"
-            :min="10"
-            :max="86400"
-            :step="10"
-            :aria-label="t('测速间隔（秒）')"
-            class="st-el-number mono"
-          />
-        </div>
-        <div>
-          <label class="st-label">{{ t("测速超时（秒）") }}</label>
-          <el-input-number
-            v-model="timeoutValue"
-            :disabled="disabled || modelValue.regionGroupTemplate.type === 'select'"
-            :min="1"
-            :max="120"
-            :aria-label="t('测速超时（秒）')"
-            class="st-el-number mono"
-          />
-          <p class="st-hint">{{ t("留空使用客户端默认超时") }}</p>
-        </div>
-        <div>
-          <label class="st-label">{{ t("测速容差（毫秒）") }}</label>
-          <el-input-number
-            v-model="modelValue.regionGroupTemplate.tolerance"
-            :disabled="disabled || modelValue.regionGroupTemplate.type === 'select'"
-            :min="0"
-            :max="5000"
-            :step="10"
-            :aria-label="t('测速容差（毫秒）')"
-            class="st-el-number mono"
-          />
-        </div>
-      </div>
+      </UiCollapse>
     </div>
 
     <div class="st-policy-block st-settings-block rounded-card border border-line bg-surface p-3.5">
@@ -471,7 +474,8 @@ function onSelectorTextInput(key: SelectorKey, value: string) {
         </div>
         <component :is="advancedOpen ? ChevronUp : ChevronDown" class="h-4 w-4 shrink-0 text-ink-3" />
       </button>
-      <div v-if="advancedOpen" class="mt-3 space-y-3">
+      <UiCollapse :open="advancedOpen">
+        <div class="space-y-3 pt-3">
         <p class="st-hint">
           {{
             t(
@@ -610,7 +614,8 @@ function onSelectorTextInput(key: SelectorKey, value: string) {
             </div>
           </div>
         </div>
-      </div>
+        </div>
+      </UiCollapse>
     </div>
   </div>
 </template>

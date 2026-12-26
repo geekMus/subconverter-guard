@@ -123,15 +123,15 @@
 - **公开页**：同一时间最多展示 3 条，其余通过「展开其余 N 条公告」查看；可关闭公告按 `id` + 内容指纹 `revision` 记录在 `localStorage` 的 `sg_notice_dismissals`，标题、正文或级别变化后指纹改变，公告重新出现。
 - **公开接口**：`GET /api/public/config` 的 `announcements` 字段包含 `id`、`title`、`content`、`level`、`dismissible`、`revision` 与 `endsAt`；管理端通过 `GET / PUT /api/admin/settings` 整体读写设置。
 
-### GitHub Star 验证
+### 订阅地址脱敏与 GitHub Star
 
-后台「系统 → Star 验证」提供基于 GitHub Device Flow 的 Star 验证：零 scope、无需 client secret 与回调地址，配置保存在设置 `starGate`。
+后台「系统 → 安全与维护 → 订阅地址脱敏与 GitHub Star」与侧栏底部「版本信息」弹窗提供基于 GitHub Device Flow 的 Star 验证（零 scope、无需 client secret 与回调地址）：
 
-- **项目内置、部署者零配置**：仓库来自 Cargo `repository` 构建元数据，Client ID 来自 `server/star_gate.rs` 的 `PROJECT_CLIENT_ID`；后台页面只展示当前生效值与来源，输入框是给自建分支用的可选覆盖（解析顺序：后台覆盖 → 环境变量 → 项目内置）。
-- **当前不限制功能**：`protectedFeatures` 默认为空，验证只确认身份，不拦截任何请求。
-- **作者自动豁免**：仓库 owner 由 `GET /repos/{owner}/{repo}` 解析，与登录账号比对后豁免，不写死作者。
-- **验证状态**：验证结果与加密后的 GitHub 令牌持久化在 SQLite 的 `star_sessions` 表（密钥为同目录 `db.key`），进程重启、换浏览器或 Cookie 丢失后由数据库恢复；独立 Cookie `sg_star`（HttpOnly、SameSite=Strict，有效期一年）只作为索引，不写日志、不返回前端。
-- **管理接口**：`GET /api/admin/star/status`、`POST /api/admin/star/device/start`、`POST /api/admin/star/device/poll`、`POST /api/admin/star/refresh`、`POST /api/admin/star/reset`。
+- **项目内置、部署者零配置**：仓库来自 Cargo `repository` 构建元数据，Client ID 来自 `server/star_gate.rs` 的 `PROJECT_CLIENT_ID`；如需自建分支覆盖，可通过环境变量 `GITHUB_CLIENT_ID` / `GITHUB_REPOSITORY` 或设置字段 `starGate.clientId` / `starGate.repo` 覆盖。
+- **默认强制保留域名打码**：订阅统计、请求日志（含实时 SSE）、短链管理、聚合订阅源与 URL 黑名单（含配置导出）默认保留域名、对敏感路径与参数打码；关闭脱敏开关（`maskSubscriptionUrls = false`）**必须先完成 GitHub Star 验证**（未验证接口返回 `403`，取消/解除验证自动恢复打码）。数据库始终通过 `db.key` + AES-256-GCM 完整加密保存。
+- **公开页页脚安全须知**：无论是否 Star，公开转换页底部页脚始终保留「安全与使用须知」常驻入口，点击弹出说明弹窗，告知用户订阅链接存在被记录或泄露的风险。
+- **验证状态与异步复核**：验证结果与加密后的 GitHub 令牌持久化在 SQLite 的 `star_sessions` 表（密钥为同目录 `db.key`，损坏或不可读写时直接报错拒绝启动），进程重启、换浏览器或 Cookie 丢失后由数据库恢复；独立 Cookie `sg_star`（HttpOnly、SameSite=Strict，有效期一年）只作为索引。Star 状态每天在后台异步单飞复核一次，区分 `401` 与 `403`/`429` 限流。
+- **管理接口**：`GET /api/admin/star/status`、`POST /api/admin/star/device/start`、`POST /api/admin/star/device/poll`、`POST /api/admin/star/refresh`、`POST /api/admin/star/reset`、`PUT /api/admin/subscription-url-mask`。
 - 完整说明见 [STAR_GATE.md](./STAR_GATE.md)。
 
 ## 7. 规则中心与预设规则

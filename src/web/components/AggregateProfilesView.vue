@@ -3,11 +3,9 @@ import { t } from "@shared/i18n";
 import type { AggProfileInput, AggProfileView, AggSourceView } from "@shared/types";
 import {
   Check,
-  CheckCircle2,
   CircleAlert,
   Copy,
   Layers,
-  Link2,
   Pencil,
   Plus,
   RefreshCw,
@@ -261,8 +259,8 @@ onMounted(() => {
   <div class="st-page">
     <UiPageLoading v-if="!ready" :label="t('正在加载聚合分组...')" />
     <template v-else>
-      <section class="st-card flex flex-wrap items-start justify-between gap-3 p-4">
-        <div class="st-card-head-main items-start">
+      <section class="st-card st-page-intro">
+        <div class="st-card-head-main st-page-intro-main">
           <span class="st-head-icon st-head-icon--violet"><Layers class="h-3.5 w-3.5" /></span>
           <div class="min-w-0">
             <h2 class="st-card-title">{{ t("聚合分组") }}</h2>
@@ -271,7 +269,7 @@ onMounted(() => {
             </p>
           </div>
         </div>
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="st-page-intro-actions">
           <UiButton :disabled="refreshing" variant="quiet" size="sm" @click="reload">
             <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': refreshing }" />
             {{ t("刷新") }}
@@ -298,50 +296,40 @@ onMounted(() => {
         </UiButton>
       </section>
 
-      <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div class="st-card flex items-center gap-3 p-3.5">
-          <span class="st-head-icon st-head-icon--violet"><Layers class="h-3.5 w-3.5" /></span>
-          <div class="min-w-0">
-            <p class="text-[11px] text-ink-3">{{ t("聚合分组") }}</p>
-            <p class="mono text-[18px] font-semibold leading-tight text-ink">{{ summary.total }}</p>
+      <section class="st-card st-stats-card" :aria-label="t('聚合分组')">
+        <div class="st-stats-grid">
+          <div class="st-stat-cell">
+            <p class="st-stat-label">{{ t("聚合分组") }}</p>
+            <p class="st-stat-value">{{ summary.total }}</p>
+          </div>
+          <div class="st-stat-cell">
+            <p class="st-stat-label">{{ t("已启用") }}</p>
+            <p class="st-stat-value">{{ summary.enabled }}</p>
+          </div>
+          <div class="st-stat-cell">
+            <p class="st-stat-label">{{ t("输出节点") }}</p>
+            <p class="st-stat-value">{{ summary.nodes }}</p>
+          </div>
+          <div class="st-stat-cell">
+            <p class="st-stat-label">{{ t("累计拉取") }}</p>
+            <p class="st-stat-value">{{ summary.access }}</p>
           </div>
         </div>
-        <div class="st-card flex items-center gap-3 p-3.5">
-          <span class="st-head-icon st-head-icon--green"><CheckCircle2 class="h-3.5 w-3.5" /></span>
-          <div class="min-w-0">
-            <p class="text-[11px] text-ink-3">{{ t("已启用") }}</p>
-            <p class="mono text-[18px] font-semibold leading-tight text-ink">{{ summary.enabled }}</p>
-          </div>
-        </div>
-        <div class="st-card flex items-center gap-3 p-3.5">
-          <span class="st-head-icon st-head-icon--teal"><Link2 class="h-3.5 w-3.5" /></span>
-          <div class="min-w-0">
-            <p class="text-[11px] text-ink-3">{{ t("输出节点") }}</p>
-            <p class="mono text-[18px] font-semibold leading-tight text-ink">{{ summary.nodes }}</p>
-          </div>
-        </div>
-        <div class="st-card flex items-center gap-3 p-3.5">
-          <span class="st-head-icon st-head-icon--blue"><RefreshCw class="h-3.5 w-3.5" /></span>
-          <div class="min-w-0">
-            <p class="text-[11px] text-ink-3">{{ t("累计拉取") }}</p>
-            <p class="mono text-[18px] font-semibold leading-tight text-ink">{{ summary.access }}</p>
-          </div>
-        </div>
-      </div>
+      </section>
 
-      <div v-if="loading && profiles.length === 0" class="st-card p-6 text-center text-xs text-ink-3">
-        {{ t("正在读取聚合分组...") }}
-      </div>
+      <UiPageLoading v-if="loading && profiles.length === 0" :label="t('正在读取聚合分组...')" />
       <div v-else-if="profiles.length === 0" class="st-card">
         <EmptyState
           :icon="Layers"
           :title="t('还没有聚合分组')"
           :description="t('在「订阅源」添加机场订阅后，新建分组并选择要合并的订阅源即可生成私有订阅链接。')"
         >
-          <UiButton variant="primary" size="sm" @click="openCreate">
-            <Plus class="h-3.5 w-3.5" />
-            {{ t("新建聚合分组") }}
-          </UiButton>
+          <template #action>
+            <UiButton variant="primary" size="sm" @click="openCreate">
+              <Plus class="h-3.5 w-3.5" />
+              {{ t("新建聚合分组") }}
+            </UiButton>
+          </template>
         </EmptyState>
       </div>
 

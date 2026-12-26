@@ -256,7 +256,7 @@ const displayColumns = computed<DataTableColumn<T>[]>(() => {
 
 function measureFixedDividerLines() {
   const root = rootRef.value;
-  if (!root || isMobileList.value || !root.querySelector(".el-table")) {
+  if (!root || isMobileList.value || props.rows.length === 0 || !root.querySelector(".el-table")) {
     fixedLeftDivider.value = null;
     fixedRightDivider.value = null;
     return;
@@ -321,7 +321,7 @@ watch(
 );
 
 watch(
-  [() => props.rows, () => props.columns, viewportWidth, () => props.fill, showSkeleton],
+  [() => props.rows, () => props.rows.length, () => props.columns, viewportWidth, () => props.fill, showSkeleton],
   async () => {
     await nextTick();
     tableRef.value?.doLayout?.();
@@ -458,13 +458,13 @@ function onRowClick(row: T) {
       </template>
     </el-table>
     <div
-      v-if="!isMobileList && fixedLeftDivider !== null"
+      v-if="!isMobileList && rows.length > 0 && fixedLeftDivider !== null"
       class="st-data-table__fixed-divider"
       :style="{ left: `${fixedLeftDivider}px` }"
       aria-hidden="true"
     />
     <div
-      v-if="!isMobileList && fixedRightDivider !== null"
+      v-if="!isMobileList && rows.length > 0 && fixedRightDivider !== null"
       class="st-data-table__fixed-divider"
       :style="{ left: `${fixedRightDivider}px` }"
       aria-hidden="true"

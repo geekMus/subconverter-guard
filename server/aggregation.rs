@@ -2097,6 +2097,12 @@ pub struct ProfileInput {
     pub enabled: Option<bool>,
 }
 
+fn mask_source_if_needed(row: &mut AggSourceRow, masked: bool) {
+    if masked {
+        row.url = crate::secure_store::mask_url(&row.url);
+    }
+}
+
 pub async fn list_sources_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
     if let Some(res) = crate::admin::require_auth(&headers, &state) {
         return res;
@@ -2105,14 +2111,12 @@ pub async fn list_sources_handler(State(state): State<AppState>, headers: Header
         .get_settings()
         .agg_default_refresh_minutes
         .clamp(MIN_AGG_REFRESH_MINUTES, MAX_AGG_REFRESH_MINUTES);
-    // 未通过 Star 验证时不返回真实订阅源地址（该表仍为明文存储，掩码在接口层完成）。
-    let unlocked = crate::star_gate::session_satisfied(&state, &headers);
+    // 聚合源地址已在数据库层通过 db.key 加密存储；此处按脱敏开关与 Star 状态控制接口返回值。
+    let masked = crate::star_gate::subscription_urls_masked(&state, &headers);
     match list_sources_meta(&state.db) {
         Ok(mut items) => {
-            if !unlocked {
-                for item in &mut items {
-                    item.url = crate::secure_store::HIDDEN_URL.to_string();
-                }
+            for item in &mut items {
+                mask_source_if_needed(item, masked);
             }
             Json(json!({
                 "items": items.iter().map(source_view).collect::<Vec<_>>(),
@@ -2194,7 +2198,10 @@ pub async fn create_source_handler(
         &format!("#{} {}", row.id, row.name),
         &format!("nodes={} enabled={}", row.node_count, row.enabled),
     );
-    (StatusCode::CREATED, Json(source_view(&row))).into_response()
+    let mut view_row = row;
+    let masked = crate::star_gate::subscription_urls_masked(&state, &headers);
+    mask_source_if_needed(&mut view_row, masked);
+    (StatusCode::CREATED, Json(source_view(&view_row))).into_response()
 }
 
 pub async fn update_source_handler(
@@ -2220,12 +2227,19 @@ pub async fn update_source_handler(
     }
     let mut url_changed = false;
     if let Some(raw_url) = input.url.as_deref() {
-        match validate_source_url(raw_url, state.outbound.policy()) {
-            Ok(value) => {
-                url_changed = value != current.url;
-                next.url = value;
+        let trimmed = raw_url.trim();
+        // 脱敏或隐藏状态下提交空串、打码占位值或旧占位地址时保留原订阅源地址，避免覆盖真实链接或误清缓存。
+        if !trimmed.is_empty()
+            && !crate::secure_store::is_masked_url(trimmed)
+            && trimmed != crate::secure_store::HIDDEN_URL
+        {
+            match validate_source_url(trimmed, state.outbound.policy()) {
+                Ok(value) => {
+                    url_changed = value != current.url;
+                    next.url = value;
+                }
+                Err(message) => return api_error(StatusCode::BAD_REQUEST, &message),
             }
-            Err(message) => return api_error(StatusCode::BAD_REQUEST, &message),
         }
     }
     let mut ua_changed = false;
@@ -2280,7 +2294,10 @@ pub async fn update_source_handler(
         &format!("#{} {}", row.id, row.name),
         &format!("nodes={} enabled={}", row.node_count, row.enabled),
     );
-    Json(source_view(&row)).into_response()
+    let mut view_row = row;
+    let masked = crate::star_gate::subscription_urls_masked(&state, &headers);
+    mask_source_if_needed(&mut view_row, masked);
+    Json(source_view(&view_row)).into_response()
 }
 
 pub async fn delete_source_handler(
@@ -2331,10 +2348,13 @@ pub async fn refresh_source_handler(
                 &format!("#{} {}", row.id, row.name),
                 &format!("status={} nodes={}", row.last_status, row.node_count),
             );
+            let mut view_row = row;
+            let masked = crate::star_gate::subscription_urls_masked(&state, &headers);
+            mask_source_if_needed(&mut view_row, masked);
             Json(json!({
-                "ok": row.last_status == "ok",
-                "error": row.last_error,
-                "source": source_view(&row),
+                "ok": view_row.last_status == "ok",
+                "error": view_row.last_error,
+                "source": source_view(&view_row),
             }))
             .into_response()
         }
@@ -2375,7 +2395,11 @@ pub async fn refresh_all_sources_handler(
         "all",
         &format!("refreshed={refreshed} failed={failed}"),
     );
-    let items = list_sources_meta(&state.db).unwrap_or_default();
+    let mut items = list_sources_meta(&state.db).unwrap_or_default();
+    let masked = crate::star_gate::subscription_urls_masked(&state, &headers);
+    for item in &mut items {
+        mask_source_if_needed(item, masked);
+    }
     Json(json!({
         "ok": true,
         "refreshed": refreshed,

@@ -2293,6 +2293,10 @@ pub fn build_admin_router(state: AppState) -> Router {
             post(crate::star_gate::reset_handler),
         )
         .route(
+            "/api/admin/subscription-url-mask",
+            put(admin::set_subscription_url_mask_handler),
+        )
+        .route(
             "/api/admin/network/proxy-check",
             post(admin::proxy_check),
         )
@@ -2671,6 +2675,515 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn subscription_url_mask_requires_star_to_disable() {
+        let mut cfg = ServerConfig::from_env();
+        cfg.host = "127.0.0.1".into();
+        cfg.port = 0;
+        cfg.admin_host = "127.0.0.1".into();
+        cfg.admin_port = 0;
+        cfg.admin_password = Some("mask-secret".into());
+        cfg.db_path = ":memory:".into();
+        cfg.dev_frontend_url = None;
+        cfg.dev_public_url = None;
+        cfg.default_settings = RuntimeSettings {
+            rate_limit_enabled: false,
+            ..RuntimeSettings::default()
+        };
+        let state = AppState::new(cfg).unwrap();
+        let now = crate::db::now_ms();
+        let secret_sub = "https://panel.example.com/api/v1/client/subscribe?token=secret123456";
+        let secret_sub_id = "subid_secret_987654";
+        let secret_source = "https://provider.example.com/feed/aggsecret9876";
+        let secret_short_target = format!("/sub?target=clash&url={secret_sub}");
+        let log_tx = state.log_tx.clone();
+        let db = state.db.clone();
+        let log = db
+            .insert_log(crate::models::NewRequestLog {
+                ts: now,
+                client_ip: "127.0.0.1".into(),
+                user_agent: "test".into(),
+                method: "GET".into(),
+                path: "/sub".into(),
+                query_raw: format!("target=clash&url={secret_sub}"),
+                request_url: format!("http://127.0.0.1/sub?target=clash&url={secret_sub}"),
+                target: "clash".into(),
+                config_url: "https://rules.example.com/config/myrule9988".into(),
+                sub_urls: vec![secret_sub.into()],
+                sub_domains: vec!["panel.example.com".into()],
+                sub_ids: vec![secret_sub_id.into()],
+                status_code: 200,
+                upstream_status: Some(200),
+                latency_ms: 5,
+                response_bytes: 128,
+                action: crate::models::RequestAction::Allow,
+                matched_rule_id: None,
+                matched_rule_type: Some(crate::models::BlacklistType::SubId),
+                matched_rule_value: Some(secret_sub_id.into()),
+                error_message: None,
+                userinfo: None,
+                response_kind: Some("subscription".into()),
+                node_count: Some(1),
+                backend_id: None,
+                backend_name: None,
+                attempt_count: 1,
+                failover: false,
+                attempts: Vec::new(),
+                cache_status: None,
+                short_code: None,
+                resolved_url: Some(format!("http://backend/sub?target=clash&url={secret_sub}")),
+            })
+            .unwrap();
+        let source_id: i64 = db
+            .with_conn(|conn| {
+                conn.execute(
+                    "INSERT INTO agg_sources (name, url, user_agent, note, enabled, sort_order, refresh_interval_minutes, created_at, updated_at)
+                     VALUES (?1, ?2, '', '', 1, 1, 0, ?3, ?3)",
+                    rusqlite::params![
+                        "DemoSource",
+                        crate::secure_store::encrypt_current(secret_source),
+                        now
+                    ],
+                )?;
+                Ok(conn.last_insert_rowid())
+            })
+            .unwrap();
+
+        let star_store = state.star.clone();
+        let (_public, admin_base) = spawn_dual(state).await;
+        let client = Client::new();
+        let auth = |request: reqwest::RequestBuilder| {
+            request.header(header::AUTHORIZATION, "Bearer mask-secret")
+        };
+
+        // 1. 默认脱敏开启且未 Star：全后台 5 处均返回保留域名的打码地址，不含明文 token。
+        let me: serde_json::Value = auth(client.get(format!("{admin_base}/api/admin/me")))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(me["maskSubscriptionUrls"], true);
+        assert_eq!(me["subscriptionUrlsMasked"], true);
+
+        // 2. 未 Star 不允许关闭脱敏（快捷接口与全量设置接口均返回 403）。
+        let forbid_toggle = auth(client.put(format!("{admin_base}/api/admin/subscription-url-mask")))
+            .json(&json!({ "masked": false }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(forbid_toggle.status(), StatusCode::FORBIDDEN);
+        let mut current_settings: serde_json::Value =
+            auth(client.get(format!("{admin_base}/api/admin/settings")))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+        current_settings["maskSubscriptionUrls"] = json!(false);
+        let forbid_settings = auth(client.put(format!("{admin_base}/api/admin/settings")))
+            .json(&current_settings)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(forbid_settings.status(), StatusCode::FORBIDDEN);
+
+        // 黑名单（url + sub_id）、概览统计 topSubIds 与订阅统计（subId/key/subUrls）均应打码。
+        let url_rule: serde_json::Value = auth(client.post(format!("{admin_base}/api/admin/blacklist")))
+            .json(&json!({ "type": "url", "pattern": secret_sub }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let url_rule_id = url_rule["id"].as_i64().unwrap();
+        assert!(url_rule["pattern"].as_str().unwrap().contains("panel.example.com"));
+        assert!(url_rule["pattern"].as_str().unwrap().contains(crate::secure_store::MASK_BULLET));
+        assert!(!url_rule["pattern"].as_str().unwrap().contains("secret123456"));
+        let sub_id_rule: serde_json::Value = auth(client.post(format!("{admin_base}/api/admin/blacklist")))
+            .json(&json!({ "type": "sub_id", "pattern": secret_sub_id }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let sub_id_rule_id = sub_id_rule["id"].as_i64().unwrap();
+        assert!(sub_id_rule["pattern"].as_str().unwrap().contains(crate::secure_store::MASK_BULLET));
+        assert!(!sub_id_rule["pattern"].as_str().unwrap().contains(secret_sub_id));
+        let stats: serde_json::Value =
+            auth(client.get(format!("{admin_base}/api/admin/stats?hours=24")))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+        assert!(stats["topSubIds"][0]["value"].as_str().unwrap().contains(crate::secure_store::MASK_BULLET));
+        assert!(!stats["topSubIds"][0]["value"].as_str().unwrap().contains(secret_sub_id));
+        let subs: Vec<serde_json::Value> =
+            auth(client.get(format!("{admin_base}/api/admin/subscriptions?hours=24")))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+        assert_eq!(subs[0]["domains"][0], "panel.example.com");
+        assert!(subs[0]["subId"].as_str().unwrap().contains(crate::secure_store::MASK_BULLET));
+        assert!(!subs[0]["subId"].as_str().unwrap().contains(secret_sub_id));
+        assert!(!subs[0]["key"].as_str().unwrap().contains(secret_sub_id));
+        assert!(subs[0]["subUrls"][0].as_str().unwrap().contains(crate::secure_store::MASK_BULLET));
+        assert!(!subs[0]["subUrls"][0].as_str().unwrap().contains("secret123456"));
+
+        // 日志列表、详情、短链、聚合源与配置导出打码。
+        let logs: serde_json::Value = auth(client.get(format!("{admin_base}/api/admin/logs")))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert!(!logs["items"][0]["requestUrl"].as_str().unwrap().contains("secret123456"));
+        assert!(!logs["items"][0]["subIds"][0].as_str().unwrap().contains(secret_sub_id));
+        assert!(!logs["items"][0]["matchedRuleValue"].as_str().unwrap().contains(secret_sub_id));
+        let detail: serde_json::Value =
+            auth(client.get(format!("{admin_base}/api/admin/logs/{}", log.id)))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+        assert!(!detail["resolvedUrl"].as_str().unwrap().contains("secret123456"));
+        assert!(!detail["subIds"][0].as_str().unwrap().contains(secret_sub_id));
+        assert!(!detail["matchedRuleValue"].as_str().unwrap().contains(secret_sub_id));
+        let created_link: serde_json::Value =
+            auth(client.post(format!("{admin_base}/api/admin/short-links")))
+                .json(&json!({ "targetPath": secret_short_target, "note": "n1" }))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+        assert!(!created_link["targetPath"].as_str().unwrap().contains("secret123456"));
+        let link_id = created_link["id"].as_i64().unwrap();
+        let updated_link: serde_json::Value =
+            auth(client.patch(format!("{admin_base}/api/admin/short-links/{link_id}")))
+                .json(&json!({ "note": "n2" }))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+        assert!(!updated_link["targetPath"].as_str().unwrap().contains("secret123456"));
+        let sources: serde_json::Value =
+            auth(client.get(format!("{admin_base}/api/admin/aggregation/sources")))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+        let masked_src = sources["items"][0]["url"].as_str().unwrap().to_string();
+        assert!(masked_src.contains("provider.example.com"));
+        assert!(!masked_src.contains("aggsecret9876"));
+        let exported: serde_json::Value =
+            auth(client.get(format!("{admin_base}/api/admin/config/export")))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+        assert!(
+            !exported["blacklist"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|item| item["type"] == "url")
+                .unwrap()["pattern"]
+                .as_str()
+                .unwrap()
+                .contains("secret123456")
+        );
+        assert!(
+            !exported["blacklist"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|item| item["type"] == "sub_id")
+                .unwrap()["pattern"]
+                .as_str()
+                .unwrap()
+                .contains(secret_sub_id)
+        );
+
+        // 脱敏态修改聚合源/URL/订阅 ID 黑名单时误传打码串或空串，数据库原值不得被覆盖。
+        auth(client.patch(format!("{admin_base}/api/admin/aggregation/sources/{source_id}")))
+            .json(&json!({ "name": "Renamed", "url": masked_src }))
+            .send()
+            .await
+            .unwrap();
+        auth(client.patch(format!("{admin_base}/api/admin/aggregation/sources/{source_id}")))
+            .json(&json!({ "name": "Renamed2", "url": "" }))
+            .send()
+            .await
+            .unwrap();
+        let stored_url: String = db
+            .with_conn(|conn| {
+                let raw: String = conn.query_row(
+                    "SELECT url FROM agg_sources WHERE id = ?1",
+                    [source_id],
+                    |row| row.get(0),
+                )?;
+                Ok(crate::secure_store::decrypt_current(&raw))
+            })
+            .unwrap();
+        assert_eq!(stored_url, secret_source);
+        auth(client.patch(format!("{admin_base}/api/admin/blacklist/{url_rule_id}")))
+            .json(&json!({ "pattern": url_rule["pattern"], "reason": "kept" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            db.get_blacklist_by_id(url_rule_id).unwrap().unwrap().pattern,
+            secret_sub
+        );
+        auth(client.patch(format!("{admin_base}/api/admin/blacklist/{sub_id_rule_id}")))
+            .json(&json!({ "pattern": sub_id_rule["pattern"], "reason": "kept-id" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            db.get_blacklist_by_id(sub_id_rule_id).unwrap().unwrap().pattern,
+            secret_sub_id
+        );
+
+        // SSE 实时日志流未解锁时保留域名并打码（含 subIds 与 matchedRuleValue）。
+        let mut sse = auth(client.get(format!("{admin_base}/api/admin/events")))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(sse.status(), StatusCode::OK);
+        let first_chunk = tokio::time::timeout(Duration::from_secs(2), sse.chunk())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert!(String::from_utf8_lossy(&first_chunk).contains("connected"));
+        let _ = log_tx.send(log.clone());
+        let event_chunk = tokio::time::timeout(Duration::from_secs(2), sse.chunk())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let event_text = String::from_utf8_lossy(&event_chunk);
+        assert!(event_text.contains("panel.example.com"));
+        assert!(!event_text.contains("secret123456"));
+        assert!(!event_text.contains(secret_sub_id));
+
+        // 3. 完成 Star 验证后：开关默认仍开启（保持打码），关闭后立即解锁完整明文。
+        star_store.insert_session(
+            crate::star_gate::StarSessionView {
+                login: "tester".into(),
+                avatar_url: String::new(),
+                starred: true,
+                owner_exempt: false,
+                verified_at: now,
+                expires_at: now + crate::star_gate::SESSION_TTL_MS,
+            },
+            "gh-token".into(),
+        );
+        let still_masked: serde_json::Value =
+            auth(client.get(format!("{admin_base}/api/admin/me")))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+        assert_eq!(still_masked["maskSubscriptionUrls"], true);
+        assert_eq!(still_masked["subscriptionUrlsMasked"], true);
+
+        let turned_off: serde_json::Value =
+            auth(client.put(format!("{admin_base}/api/admin/subscription-url-mask")))
+                .json(&json!({ "masked": false }))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+        assert_eq!(turned_off["masked"], false);
+        assert_eq!(turned_off["effectiveMasked"], false);
+
+        let subs_full: Vec<serde_json::Value> =
+            auth(client.get(format!("{admin_base}/api/admin/subscriptions?hours=24")))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+        assert_eq!(subs_full[0]["subUrls"][0], secret_sub);
+        assert_eq!(subs_full[0]["subId"], secret_sub_id);
+        let stats_full: serde_json::Value =
+            auth(client.get(format!("{admin_base}/api/admin/stats?hours=24")))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+        assert_eq!(stats_full["topSubIds"][0]["value"], secret_sub_id);
+        let sources_full: serde_json::Value =
+            auth(client.get(format!("{admin_base}/api/admin/aggregation/sources")))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+        assert_eq!(sources_full["items"][0]["url"], secret_source);
+
+        // 4. 已 Star 时可随时重新开启脱敏；若解除 Star 验证，即使开关曾关闭也立即自动恢复打码。
+        let turned_on: serde_json::Value =
+            auth(client.put(format!("{admin_base}/api/admin/subscription-url-mask")))
+                .json(&json!({ "masked": true }))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+        assert_eq!(turned_on["effectiveMasked"], true);
+        auth(client.put(format!("{admin_base}/api/admin/subscription-url-mask")))
+            .json(&json!({ "masked": false }))
+            .send()
+            .await
+            .unwrap();
+        auth(client.post(format!("{admin_base}/api/admin/star/reset")))
+            .send()
+            .await
+            .unwrap();
+        let after_reset: Vec<serde_json::Value> =
+            auth(client.get(format!("{admin_base}/api/admin/subscriptions?hours=24")))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+        assert!(!after_reset[0]["subUrls"][0].as_str().unwrap().contains("secret123456"));
+    }
+
+    #[tokio::test]
+    async fn masked_blacklist_reason_and_write_guards() {
+        let mut cfg = ServerConfig::from_env();
+        cfg.host = "127.0.0.1".into();
+        cfg.port = 0;
+        cfg.admin_host = "127.0.0.1".into();
+        cfg.admin_port = 0;
+        cfg.admin_password = Some("mask-bl-secret".into());
+        cfg.db_path = ":memory:".into();
+        cfg.dev_frontend_url = None;
+        cfg.dev_public_url = None;
+        cfg.default_settings = RuntimeSettings {
+            rate_limit_enabled: false,
+            ..RuntimeSettings::default()
+        };
+        let state = AppState::new(cfg).unwrap();
+        let db = state.db.clone();
+        let secret_sub_id = "f400c54473c8beec7f01289f70307269";
+        let secret_url = "https://panel.example.com/api/v1/sub?token=secret987654";
+
+        // 预设一条带敏感订阅 ID 的 IP 黑名单备注与一条带内联 URL 的域名黑名单备注。
+        db.upsert_blacklist(
+            &crate::models::BlacklistInput {
+                rule_type: crate::models::BlacklistType::Ip,
+                pattern: "203.0.113.10".into(),
+                reason: Some(format!("来自订阅统计 {secret_sub_id}")),
+                enabled: Some(true),
+                expires_in_minutes: None,
+                expires_at: None,
+            },
+            "manual",
+        )
+        .unwrap();
+        db.upsert_blacklist(
+            &crate::models::BlacklistInput {
+                rule_type: crate::models::BlacklistType::Domain,
+                pattern: "bad.example.com".into(),
+                reason: Some(format!("备注 {secret_url}")),
+                enabled: Some(true),
+                expires_in_minutes: None,
+                expires_at: None,
+            },
+            "manual",
+        )
+        .unwrap();
+
+        let (_public, admin_base) = spawn_dual(state).await;
+        let client = Client::new();
+        let auth = |request: reqwest::RequestBuilder| {
+            request.header(header::AUTHORIZATION, "Bearer mask-bl-secret")
+        };
+
+        // 1. 脱敏态下 GET /api/admin/blacklist 应对 IP/域名规则的 reason 打码。
+        let rules: Vec<serde_json::Value> =
+            auth(client.get(format!("{admin_base}/api/admin/blacklist")))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+        let ip_rule = rules.iter().find(|r| r["pattern"] == "203.0.113.10").unwrap();
+        assert_eq!(ip_rule["reason"], "来自订阅统计 f4•••69");
+        let domain_rule = rules.iter().find(|r| r["pattern"] == "bad.example.com").unwrap();
+        let domain_reason = domain_rule["reason"].as_str().unwrap();
+        assert!(domain_reason.contains("panel.example.com"));
+        assert!(domain_reason.contains(crate::secure_store::MASK_BULLET));
+        assert!(!domain_reason.contains("secret987654"));
+
+        // 2. 脱敏态下新增含 ••• 的 url / sub_id 黑名单规则应返回 400。
+        let reject_url = auth(client.post(format!("{admin_base}/api/admin/blacklist")))
+            .json(&json!({ "type": "url", "pattern": "https://panel.example.com/sub?token=se•••54" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(reject_url.status(), StatusCode::BAD_REQUEST);
+        let reject_sub_id = auth(client.post(format!("{admin_base}/api/admin/blacklist")))
+            .json(&json!({ "type": "sub_id", "pattern": "f4•••69" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(reject_sub_id.status(), StatusCode::BAD_REQUEST);
+
+        // 3. 导入含脱敏 url / sub_id 条目的备份时跳过损坏条目，非脱敏条目正常导入。
+        let import_res = auth(client.post(format!("{admin_base}/api/admin/config/import")))
+            .json(&json!({
+                "blacklist": [
+                    { "type": "url", "pattern": "https://panel.example.com/sub?token=se•••54" },
+                    { "type": "sub_id", "pattern": "f4•••69" },
+                    { "type": "ip", "pattern": "203.0.113.99", "reason": "imported ok" }
+                ]
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(import_res.status(), StatusCode::OK);
+        let after_import = db.list_blacklist(None, true).unwrap();
+        assert!(after_import.iter().any(|r| r.pattern == "203.0.113.99"));
+        assert!(!after_import.iter().any(|r| r.pattern.contains(crate::secure_store::MASK_BULLET)));
+    }
+
+    #[tokio::test]
     async fn full_gateway_integration_flow() {
         // Spawn mock subconverter upstream
         let upstream_router = Router::new()
@@ -2734,6 +3247,7 @@ mod tests {
         cfg.default_settings.rate_limit_enabled = false;
 
         let state = AppState::new(cfg).unwrap();
+        seed_unmasked_admin(&state);
         seed_test_backend(&state, "测试后端", &format!("http://{up_addr}"), "up-secret");
         let (public_base, admin_base) = spawn_dual(state).await;
         let client = Client::new();
@@ -3704,6 +4218,7 @@ mod tests {
         };
 
         let state = AppState::new(cfg).unwrap();
+        seed_unmasked_admin(&state);
         let (public_base, admin_base) = spawn_dual(state).await;
         let base = admin_base;
         let client = Client::new();
@@ -3979,6 +4494,7 @@ mod tests {
             ..RuntimeSettings::default()
         };
         let state = AppState::new(cfg).unwrap();
+        seed_unmasked_admin(&state);
         let (public_base, admin_base) = spawn_dual(state).await;
         let client = Client::new();
         let no_redirect = Client::builder()
@@ -5251,6 +5767,7 @@ mod tests {
         cfg.dev_frontend_url = None;
         cfg.default_settings.rate_limit_enabled = false;
         let state = AppState::new(cfg).unwrap();
+        seed_unmasked_admin(&state);
         let (public_base, admin_base) = spawn_dual(state).await;
         let client = Client::new();
         let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");
@@ -6050,8 +6567,28 @@ mod tests {
         .to_string();
         cfg.default_settings.rate_limit_enabled = false;
         let state = AppState::new(cfg).unwrap();
+        seed_unmasked_admin(&state);
         let (public_base, admin_base) = spawn_dual(state.clone()).await;
         (state, public_base, admin_base, Client::new())
+    }
+
+    fn seed_unmasked_admin(state: &AppState) {
+        let now = crate::db::now_ms();
+        state.star.insert_session(
+            crate::star_gate::StarSessionView {
+                login: "test-user".into(),
+                avatar_url: String::new(),
+                starred: true,
+                owner_exempt: false,
+                verified_at: now,
+                expires_at: now + crate::star_gate::SESSION_TTL_MS,
+            },
+            "test-gh-token".into(),
+        );
+        let mut settings = state.get_settings().as_ref().clone();
+        settings.mask_subscription_urls = false;
+        let _ = state.db.save_settings(&settings);
+        state.set_settings(settings);
     }
 
     fn seed_test_backend(state: &AppState, name: &str, url: &str, token: &str) -> i64 {
@@ -8499,6 +9036,7 @@ rules:
         cfg.default_settings.short_link_sliding_renewal = true;
         cfg.default_settings.short_link_create_per_minute = 10;
         let state = AppState::new(cfg).unwrap();
+        seed_unmasked_admin(&state);
         seed_test_backend(&state, "shortlink backend", &format!("http://{up_addr}"), "");
         let (public_base, admin_base) = spawn_dual(state.clone()).await;
         let client = Client::new();
@@ -9320,6 +9858,31 @@ custom_proxy_group=Proxy`select`.*
                 .await
                 .unwrap();
             assert_eq!(hidden.status(), StatusCode::NOT_FOUND, "{hidden_id}");
+        }
+
+        let local_url_res = client
+            .post(format!("{public_base}/api/public/rules/inspect"))
+            .json(&json!({ "url": "https://rules.subgate.invalid/__sg/rules/subgate-default.ini" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(local_url_res.status(), StatusCode::OK);
+        let local_url_report: serde_json::Value = local_url_res.json().await.unwrap();
+        assert_eq!(local_url_report["targetKind"], "internal");
+        assert_eq!(local_url_report["name"], "公开展示规则");
+        assert_eq!(local_url_report["status"], "published");
+
+        for hidden_url in [
+            "https://rules.subgate.invalid/__sg/rules/dyn-private.ini",
+            "https://rules.subgate.invalid/__sg/rules/dyn-draft.ini",
+        ] {
+            let hidden = client
+                .post(format!("{public_base}/api/public/rules/inspect"))
+                .json(&json!({ "url": hidden_url }))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(hidden.status(), StatusCode::NOT_FOUND, "{hidden_url}");
         }
 
         let external_res = client

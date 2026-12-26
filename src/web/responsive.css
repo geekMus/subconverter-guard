@@ -199,8 +199,12 @@
     font-size: 14px;
   }
   .st-main {
-    padding: 12px;
+    padding: 12px 12px 20px;
     font-size: 14px;
+  }
+  .st-settings-page,
+  .st-settings-grid {
+    gap: 10px;
   }
   .st-topbar {
     gap: 8px;
@@ -1030,6 +1034,22 @@
   }
   .st-conv-top-actions .el-button.st-btn:last-child {
     order: -1;
+  }
+  .st-auto-grid {
+    gap: 8px;
+  }
+  .st-page-intro {
+    padding: 14px;
+    gap: 10px;
+  }
+  .st-page-intro-actions {
+    width: 100%;
+    gap: 6px;
+  }
+  .st-page-intro-actions .el-button.st-btn {
+    flex: 1 1 auto;
+    min-height: 36px;
+    margin: 0;
   }
 
   .st-settings-head-actions {

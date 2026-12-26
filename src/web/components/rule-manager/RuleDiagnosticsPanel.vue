@@ -5,6 +5,7 @@ import { ElAutocomplete } from "element-plus/es/components/autocomplete/index";
 import "element-plus/es/components/autocomplete/style/css";
 import {
   ArrowRight,
+  Check,
   CheckCircle2,
   CircleAlert,
   Copy,
@@ -50,6 +51,7 @@ const props = withDefaults(
     validationError?: string;
     preview: RulePreview | null;
     previewLoading?: boolean;
+    iniCopied?: boolean;
     routeTesting?: boolean;
     routeTestInput: string;
     diff: RuleDiffSummary;
@@ -60,6 +62,7 @@ const props = withDefaults(
     validating: false,
     validationError: "",
     previewLoading: false,
+    iniCopied: false,
     routeTesting: false,
     ruleId: "",
     disabled: false,
@@ -483,12 +486,14 @@ function openIniDialog() {
                 <button
                   type="button"
                   class="sg-ini-icon-btn"
+                  :class="{ 'is-copied': iniCopied }"
                   :disabled="!preview?.renderedIni"
-                  :title="t('复制 INI')"
-                  :aria-label="t('复制 INI')"
+                  :title="iniCopied ? t('已复制') : t('复制 INI')"
+                  :aria-label="iniCopied ? t('已复制') : t('复制 INI')"
                   @click="emit('copyIni')"
                 >
-                  <Copy class="h-3.5 w-3.5" />
+                  <Check v-if="iniCopied" class="h-3.5 w-3.5" />
+                  <Copy v-else class="h-3.5 w-3.5" />
                 </button>
               </div>
             </div>
@@ -572,8 +577,9 @@ function openIniDialog() {
         {{ t("关闭") }}
       </UiButton>
       <UiButton type="button" variant="primary" size="sm" :disabled="!preview?.renderedIni" @click="emit('copyIni')">
-        <Copy class="h-3.5 w-3.5" />
-        {{ t("复制 INI") }}
+        <Check v-if="iniCopied" class="h-3.5 w-3.5" />
+        <Copy v-else class="h-3.5 w-3.5" />
+        {{ iniCopied ? t("已复制") : t("复制 INI") }}
       </UiButton>
     </template>
   </UiDialog>
@@ -1230,6 +1236,11 @@ function openIniDialog() {
 .sg-ini-icon-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+.sg-ini-icon-btn.is-copied {
+  border-color: color-mix(in srgb, var(--st-ok, #22c55e) 50%, var(--st-line));
+  color: var(--st-ok, #22c55e);
 }
 
 .sg-ini-meta {

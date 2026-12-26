@@ -2,18 +2,17 @@
 import { t } from "@shared/i18n";
 import type { AggSourceInput, AggSourceView } from "@shared/types";
 import {
-  CheckCircle2,
-  CircleAlert,
   Clock,
-  Database,
+  Lock,
   Pencil,
   Plus,
   RefreshCw,
   Rss,
   Trash2,
 } from "lucide-vue-next";
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { api } from "../api";
+import { isMaskedUrl, STAR_STATUS_EVENT, URL_MASK_EVENT, useStarStatus } from "../composables/useStarStatus";
 import { formatBytes, formatFullTime, formatTime } from "../format";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import EmptyState from "./ui/EmptyState.vue";
@@ -21,6 +20,14 @@ import UiButton from "./ui/UiButton.vue";
 import UiDialog from "./ui/UiDialog.vue";
 import UiPageLoading from "./ui/UiPageLoading.vue";
 import UiSwitch from "./ui/UiSwitch.vue";
+
+const HIDDEN_URL = "https://hidden.invalid/star-required";
+const editingUrlMasked = ref(false);
+const { unlockSubscriptionUrls } = useStarStatus();
+
+function unlockMaskedUrl() {
+  void unlockSubscriptionUrls((msg, tone) => emit("notify", msg, tone));
+}
 
 const emit = defineEmits<{
   notify: [msg: string, tone?: "ok" | "err"];
@@ -106,6 +113,17 @@ async function load() {
     const res = await api.aggSources();
     items.value = res.items;
     defaultRefreshMinutes.value = res.defaultRefreshIntervalMinutes || 360;
+    if (formOpen.value && editing.value && editingUrlMasked.value) {
+      const refreshed = res.items.find((row) => row.id === editing.value!.id);
+      if (refreshed) {
+        editing.value = refreshed;
+        const stillMasked = !refreshed.url || isMaskedUrl(refreshed.url) || refreshed.url === HIDDEN_URL;
+        if (!stillMasked && form.url.trim() === "") {
+          form.url = refreshed.url;
+          editingUrlMasked.value = false;
+        }
+      }
+    }
   } catch (err) {
     emit(
       "notify",
@@ -122,6 +140,7 @@ async function load() {
 
 function openCreate() {
   editing.value = null;
+  editingUrlMasked.value = false;
   Object.assign(form, { name: "", url: "", userAgent: "", note: "", refreshInterval: "", enabled: true });
   formError.value = "";
   formOpen.value = true;
@@ -129,9 +148,11 @@ function openCreate() {
 
 function openEdit(item: AggSourceView) {
   editing.value = item;
+  const masked = !item.url || isMaskedUrl(item.url) || item.url === HIDDEN_URL;
+  editingUrlMasked.value = masked;
   Object.assign(form, {
     name: item.name,
-    url: item.url,
+    url: masked ? "" : item.url,
     userAgent: item.userAgent,
     note: item.note,
     refreshInterval: item.refreshIntervalMinutes > 0 ? String(item.refreshIntervalMinutes) : "",
@@ -193,7 +214,8 @@ function closeForm() {
 async function submitForm() {
   if (saving.value) return;
   const url = form.url.trim();
-  if (!url) {
+  const keepMaskedUrl = Boolean(editing.value && editingUrlMasked.value && !url);
+  if (!url && !keepMaskedUrl) {
     formError.value = t("请填写订阅链接");
     return;
   }
@@ -204,7 +226,7 @@ async function submitForm() {
   }
   const payload: AggSourceInput = {
     name: form.name.trim() || undefined,
-    url,
+    url: keepMaskedUrl ? undefined : url,
     userAgent: form.userAgent.trim(),
     note: form.note.trim(),
     enabled: form.enabled,
@@ -356,8 +378,19 @@ async function confirmDelete() {
   }
 }
 
-onMounted(() => {
+function handleVisibilityRefresh() {
   void load();
+}
+
+onMounted(() => {
+  window.addEventListener(URL_MASK_EVENT, handleVisibilityRefresh);
+  window.addEventListener(STAR_STATUS_EVENT, handleVisibilityRefresh);
+  void load();
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener(URL_MASK_EVENT, handleVisibilityRefresh);
+  window.removeEventListener(STAR_STATUS_EVENT, handleVisibilityRefresh);
 });
 </script>
 
@@ -365,8 +398,8 @@ onMounted(() => {
   <div class="st-page">
     <UiPageLoading v-if="!ready" :label="t('正在加载订阅源...')" />
     <template v-else>
-      <section class="st-card flex flex-wrap items-start justify-between gap-3 p-4">
-        <div class="st-card-head-main items-start">
+      <section class="st-card st-page-intro">
+        <div class="st-card-head-main st-page-intro-main">
           <span class="st-head-icon st-head-icon--blue"><Rss class="h-3.5 w-3.5" /></span>
           <div class="min-w-0">
             <h2 class="st-card-title">{{ t("订阅源") }}</h2>
@@ -375,7 +408,7 @@ onMounted(() => {
             </p>
           </div>
         </div>
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="st-page-intro-actions">
           <UiButton variant="quiet" size="sm" @click="openDefaultSettings">
             <Clock class="h-3.5 w-3.5" />
             {{ t("默认刷新间隔") }}
@@ -391,54 +424,40 @@ onMounted(() => {
         </div>
       </section>
 
-      <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div class="st-card flex items-center gap-3 p-3.5">
-          <span class="st-head-icon st-head-icon--blue"><Rss class="h-3.5 w-3.5" /></span>
-          <div class="min-w-0">
-            <p class="text-[11px] text-ink-3">{{ t("订阅源") }}</p>
-            <p class="mono text-[18px] font-semibold leading-tight text-ink">{{ summary.total }}</p>
+      <section class="st-card st-stats-card" :aria-label="t('订阅源')">
+        <div class="st-stats-grid">
+          <div class="st-stat-cell">
+            <p class="st-stat-label">{{ t("订阅源") }}</p>
+            <p class="st-stat-value">{{ summary.total }}</p>
+          </div>
+          <div class="st-stat-cell">
+            <p class="st-stat-label">{{ t("已启用") }}</p>
+            <p class="st-stat-value">{{ summary.enabled }}</p>
+          </div>
+          <div class="st-stat-cell">
+            <p class="st-stat-label">{{ t("解析节点") }}</p>
+            <p class="st-stat-value">{{ summary.nodes }}</p>
+          </div>
+          <div class="st-stat-cell">
+            <p class="st-stat-label">{{ t("抓取异常") }}</p>
+            <p class="st-stat-value" :class="summary.errors > 0 ? 'text-danger' : ''">{{ summary.errors }}</p>
           </div>
         </div>
-        <div class="st-card flex items-center gap-3 p-3.5">
-          <span class="st-head-icon st-head-icon--green"><CheckCircle2 class="h-3.5 w-3.5" /></span>
-          <div class="min-w-0">
-            <p class="text-[11px] text-ink-3">{{ t("已启用") }}</p>
-            <p class="mono text-[18px] font-semibold leading-tight text-ink">{{ summary.enabled }}</p>
-          </div>
-        </div>
-        <div class="st-card flex items-center gap-3 p-3.5">
-          <span class="st-head-icon st-head-icon--teal"><Database class="h-3.5 w-3.5" /></span>
-          <div class="min-w-0">
-            <p class="text-[11px] text-ink-3">{{ t("解析节点") }}</p>
-            <p class="mono text-[18px] font-semibold leading-tight text-ink">{{ summary.nodes }}</p>
-          </div>
-        </div>
-        <div class="st-card flex items-center gap-3 p-3.5">
-          <span class="st-head-icon" :class="summary.errors > 0 ? 'st-head-icon--rose' : 'st-head-icon--amber'">
-            <CircleAlert class="h-3.5 w-3.5" />
-          </span>
-          <div class="min-w-0">
-            <p class="text-[11px] text-ink-3">{{ t("抓取异常") }}</p>
-            <p class="mono text-[18px] font-semibold leading-tight" :class="summary.errors > 0 ? 'text-danger' : 'text-ink'">
-              {{ summary.errors }}
-            </p>
-          </div>
-        </div>
-      </div>
+      </section>
 
-      <div v-if="loading && items.length === 0" class="st-card p-6 text-center text-xs text-ink-3">
-        {{ t("正在读取订阅源...") }}
-      </div>
+      <UiPageLoading v-if="loading && items.length === 0" :label="t('正在读取订阅源...')" />
       <div v-else-if="items.length === 0" class="st-card">
         <EmptyState
           :icon="Rss"
           :title="t('还没有订阅源')"
           :description="t('添加机场订阅链接后，可在「聚合分组」里组合并生成私有订阅链接。')"
         >
-          <UiButton variant="primary" size="sm" @click="openCreate">
-            <Plus class="h-3.5 w-3.5" />
-            {{ t("添加订阅源") }}
-          </UiButton>
+          <template #action>
+            <UiButton variant="primary" size="sm" @click="openCreate">
+              <Plus class="h-3.5 w-3.5" />
+              {{ t("添加订阅源") }}
+            </UiButton>
+          </template>
         </EmptyState>
       </div>
 
@@ -545,15 +564,35 @@ onMounted(() => {
           <el-input v-model="form.name" maxlength="60" :placeholder="t('例如 机场 A（留空则使用域名）')" />
         </div>
         <div>
-          <label class="st-label st-label--required">{{ t("订阅链接") }}</label>
+          <div class="mb-1 flex items-center justify-between gap-2">
+            <label class="st-label !mb-0" :class="{ 'st-label--required': !editingUrlMasked }">{{ t("订阅链接") }}</label>
+            <UiButton
+              v-if="editingUrlMasked"
+              variant="ghost"
+              size="sm"
+              class="h-6 px-2 text-[0.72rem]"
+              :title="t('解锁')"
+              :aria-label="t('解锁')"
+              @click="unlockMaskedUrl"
+            >
+              <Lock class="h-3 w-3" />
+              {{ t("解锁") }}
+            </UiButton>
+          </div>
           <el-input
             v-model="form.url"
             class="mono"
-            placeholder="https://sub.example.com/api/v1/client/subscribe?token=..."
+            :placeholder="editingUrlMasked ? t('当前已脱敏，留空则保留原订阅链接') : 'https://sub.example.com/api/v1/client/subscribe?token=...'"
             spellcheck="false"
             autocomplete="off"
           />
-          <p class="st-hint">{{ t("仅支持 http/https。添加或修改地址后会自动抓取一次节点与流量信息。") }}</p>
+          <p class="st-hint">
+            {{
+              editingUrlMasked
+                ? t("当前处于脱敏状态，留空保存将保留原订阅地址；如需替换，请输入新的 http/https 链接。")
+                : t("仅支持 http/https。添加或修改地址后会自动抓取一次节点与流量信息。")
+            }}
+          </p>
         </div>
         <div>
           <label class="st-label">{{ t("User-Agent（可选）") }}</label>

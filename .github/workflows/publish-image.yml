@@ -16,6 +16,7 @@ on:
       - 'Cargo.lock'
       - 'build.rs'
       - 'Dockerfile'
+      - 'Dockerfile.cross'
       - 'vite.config.ts'
       - 'vite.public.config.ts'
       - 'tsconfig*.json'
@@ -251,7 +252,7 @@ jobs:
     name: 构建 ${{ matrix.platform }} 镜像
     needs: [prepare, check]
     if: github.ref == 'refs/heads/main' && needs.prepare.outputs.publish == 'true' && needs.check.result == 'success'
-    # 每个平台都用对应的原生 Runner 构建，避免 QEMU 模拟把 Rust 编译拖到数十分钟。
+    # amd64 / arm64 用对应架构的原生 Runner；386 / armv7 在原生 amd64 上交叉编译，均不使用 QEMU。
     strategy:
       fail-fast: false
       matrix:
@@ -422,7 +423,7 @@ jobs:
             --tag "${IMAGE_NAME}:latest" \
             $(printf "${IMAGE_NAME}@sha256:%s " "${digests[@]}")
 
-      - name: 校验清单同时包含 amd64 与 arm64
+      - name: 校验清单包含四个平台
         shell: bash
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
@@ -439,7 +440,7 @@ jobs:
               fi
             done
           done
-          echo "已确认 ${VERSION} 与 latest 均包含 linux/amd64 与 linux/arm64。"
+          echo "已确认 ${VERSION} 与 latest 均包含 linux/amd64、linux/arm64、linux/386 与 linux/arm/v7。"
 
       - name: 阶段 4 小结
         if: always()
@@ -453,7 +454,7 @@ jobs:
             echo
             echo "- **版本标签：** ${IMAGE_NAME}:${VERSION:-未知版本}"
             echo "- **latest 标签：** ${IMAGE_NAME}:latest"
-            echo "- **架构：** linux/amd64、linux/arm64"
+            echo "- **架构：** linux/amd64、linux/arm64、linux/386、linux/arm/v7"
             if [[ "$JOB_STATUS" == "success" ]]; then
               echo "- **结果：** 多架构清单已推送并通过平台校验"
             else

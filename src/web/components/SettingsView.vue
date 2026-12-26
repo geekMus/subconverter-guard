@@ -287,7 +287,7 @@ onMounted(() => {
           <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
             <div class="st-settings-block rounded-card border border-line bg-surface p-3.5">
               <div class="flex items-start justify-between gap-4">
-                <div>
+                <div class="min-w-0">
                   <h4 class="st-settings-block-title">{{ t("请求限流") }}</h4>
                   <p class="st-settings-block-desc">{{ t("限制单个客户端 IP 的请求速率，超出返回 429") }}</p>
                 </div>
@@ -295,8 +295,8 @@ onMounted(() => {
                   <UiSwitch v-model="form.rateLimitEnabled" :label="t('启用请求限流')" />
                 </div>
               </div>
-              <div v-if="form.rateLimitEnabled" class="mt-3 grid grid-cols-2 gap-3">
-                <div>
+              <div v-if="form.rateLimitEnabled" class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div class="min-w-0">
                   <label class="st-label st-label--required">{{ t("统计窗口（秒）") }}</label>
                   <el-input-number
                     v-model="form.rateLimitWindowSec"
@@ -312,7 +312,7 @@ onMounted(() => {
                     {{ fieldErrors.rateLimitWindowSec }}
                   </p>
                 </div>
-                <div>
+                <div class="min-w-0">
                   <label class="st-label st-label--required">{{ t("单 IP 请求上限") }}</label>
                   <el-input-number
                     v-model="form.rateLimitMax"
@@ -333,7 +333,7 @@ onMounted(() => {
 
             <div class="st-settings-block rounded-card border border-line bg-surface p-3.5">
               <div class="flex items-start justify-between gap-4">
-                <div>
+                <div class="min-w-0">
                   <h4 class="st-settings-block-title">{{ t("自动封禁") }}</h4>
                   <p class="st-settings-block-desc">{{ t("频繁触发限流后自动临时封禁客户端 IP") }}</p>
                 </div>
@@ -345,8 +345,8 @@ onMounted(() => {
                   />
                 </div>
               </div>
-              <div v-if="form.rateLimitEnabled && form.autoBanEnabled" class="mt-3 grid grid-cols-2 gap-3">
-                <div>
+              <div v-if="form.rateLimitEnabled && form.autoBanEnabled" class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div class="min-w-0">
                   <label class="st-label st-label--required">{{ t("触发限流次数") }}</label>
                   <el-input-number
                     v-model="form.autoBanThreshold"
@@ -362,7 +362,7 @@ onMounted(() => {
                     {{ fieldErrors.autoBanThreshold }}
                   </p>
                 </div>
-                <div>
+                <div class="min-w-0">
                   <label class="st-label st-label--required">{{ t("封禁时长（分钟）") }}</label>
                   <el-input-number
                     v-model="form.autoBanDurationMin"
@@ -382,7 +382,7 @@ onMounted(() => {
 
             <div class="st-settings-block rounded-card border border-line bg-surface p-3.5">
               <div class="flex items-start justify-between gap-4">
-                <div>
+                <div class="min-w-0">
                   <h4 class="st-settings-block-title">{{ t("订阅 ID 限流") }}</h4>
                   <p class="st-settings-block-desc">{{ t("按订阅 ID 单独限制请求速率") }}</p>
                 </div>
@@ -393,8 +393,8 @@ onMounted(() => {
                   />
                 </div>
               </div>
-              <div v-if="form.subIdRateLimitEnabled" class="mt-3 grid grid-cols-2 gap-3">
-                <div>
+              <div v-if="form.subIdRateLimitEnabled" class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div class="min-w-0">
                   <label class="st-label st-label--required">{{ t("统计窗口（秒）") }}</label>
                   <el-input-number
                     v-model="form.subIdRateLimitWindowSec"
@@ -410,7 +410,7 @@ onMounted(() => {
                     {{ fieldErrors.subIdRateLimitWindowSec }}
                   </p>
                 </div>
-                <div>
+                <div class="min-w-0">
                   <label class="st-label st-label--required">{{ t("单订阅 ID 请求上限") }}</label>
                   <el-input-number
                     v-model="form.subIdRateLimitMax"
@@ -431,7 +431,7 @@ onMounted(() => {
 
             <div class="st-settings-block rounded-card border border-line bg-surface p-3.5">
               <div class="flex items-start justify-between gap-4">
-                <div>
+                <div class="min-w-0">
                   <h4 class="st-settings-block-title">{{ t("反向代理 IP 透传") }}</h4>
                   <p class="st-settings-block-desc">{{ t("从可信代理获取真实客户端 IP") }}</p>
                 </div>

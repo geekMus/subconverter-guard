@@ -139,6 +139,13 @@ watch(
   },
 );
 
+function prefersFinePointer(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    Boolean(window.matchMedia?.("(hover: hover) and (pointer: fine)").matches)
+  );
+}
+
 watch(
   () => props.focusEntryId,
   async (id) => {
@@ -149,7 +156,7 @@ watch(
       container.scrollTo({ top: 0, behavior: "smooth" });
     }
     const input = entryInputRefs.get(id);
-    if (input) {
+    if (input && prefersFinePointer()) {
       input.focus({ preventScroll: true });
     }
     emit("focusConsumed");
@@ -512,7 +519,7 @@ function addExtraRule() {
       container.scrollTo({ top: 0, behavior: "smooth" });
     }
     const input = extraInputRefs.get(0);
-    if (input) {
+    if (input && prefersFinePointer()) {
       input.focus({ preventScroll: true });
       input.select();
     }

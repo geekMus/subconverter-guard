@@ -199,5 +199,18 @@ export const publicEnglishMessages: Record<string, string> = {
   "查看完整报告": "View Full Report",
   "识别 AI、流媒体与广告拦截覆盖": "Detects AI, streaming, and ad-blocking coverage",
   "查看地区拆分、策略组与兜底去向": "Inspects regional splits, groups, and fallback targets",
-  "按类型、目标与关键词筛选完整条目": "Filter and browse full entries by type, target, or keyword"
+  "按类型、目标与关键词筛选完整条目": "Filter and browse full entries by type, target, or keyword",
+  "安全与使用须知": "Safety & Usage Notice",
+  "在线转换涉及订阅链路转发，请务必知悉风险": "Online conversion forwards subscription links — please note the risk",
+  "无论服务是否完成认证，使用前均建议确认站点可信度。": "Regardless of verification status, confirm you trust this service before use.",
+  "链路经由服务端处理": "Processed via server",
+  "订阅链接与节点配置会经由当前服务及上游转换后端处理，服务端具备接触或记录请求链接的能力，存在泄露风险。":
+    "Subscription URLs and node configs pass through this service and its upstream converter backend, which can access or log request links and carry exposure risks.",
+  "请仅使用可信服务": "Use trusted services only",
+  "请仅在完全信任的服务或自建实例上使用；切勿将敏感或高价值订阅链接提交至不明来源的公开转换站。":
+    "Use only services you fully trust or self-hosted instances; never submit sensitive or high-value subscription links to unknown public converters.",
+  "降低暴露建议": "Tips to reduce exposure",
+  "对外分享时优先使用短链隐藏原始链接；对隐私要求较高的场景，推荐自行部署 Subgate 实例。":
+    "Prefer short links when sharing to hide original URLs; for strict privacy needs, self-host your own Subgate instance.",
+  "我已了解": "I understand"
 };

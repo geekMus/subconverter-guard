@@ -384,8 +384,8 @@ onBeforeUnmount(() => {
   <div class="st-page">
     <UiPageLoading v-if="!ready" :label="t('正在加载公告...')" />
     <template v-else>
-      <section class="st-card flex flex-wrap items-start justify-between gap-3 p-4">
-        <div class="st-card-head-main items-start">
+      <section class="st-card st-page-intro">
+        <div class="st-card-head-main st-page-intro-main">
           <span class="st-head-icon st-head-icon--violet"><Megaphone class="h-3.5 w-3.5" /></span>
           <div class="min-w-0">
             <h2 class="st-card-title">{{ t("公开页公告") }}</h2>
@@ -394,7 +394,7 @@ onBeforeUnmount(() => {
             </p>
           </div>
         </div>
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="st-page-intro-actions">
           <UiButton variant="quiet" size="sm" :disabled="loading" @click="load">
             <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
             {{ t("刷新") }}
@@ -406,38 +406,26 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div class="st-card flex items-center gap-3 p-3.5">
-          <span class="st-head-icon st-head-icon--violet"><Megaphone class="h-3.5 w-3.5" /></span>
-          <div class="min-w-0">
-            <p class="text-[11px] text-ink-3">{{ t("全部公告") }}</p>
-            <p class="mono text-[18px] font-semibold leading-tight text-ink">{{ summary.total }}</p>
+      <section class="st-card st-stats-card" :aria-label="t('公开页公告')">
+        <div class="st-stats-grid">
+          <div class="st-stat-cell">
+            <p class="st-stat-label">{{ t("全部公告") }}</p>
+            <p class="st-stat-value">{{ summary.total }}</p>
+          </div>
+          <div class="st-stat-cell">
+            <p class="st-stat-label">{{ t("展示中") }}</p>
+            <p class="st-stat-value">{{ summary.active }}</p>
+          </div>
+          <div class="st-stat-cell">
+            <p class="st-stat-label">{{ t("待生效") }}</p>
+            <p class="st-stat-value">{{ summary.scheduled }}</p>
+          </div>
+          <div class="st-stat-cell">
+            <p class="st-stat-label">{{ t("已结束或停用") }}</p>
+            <p class="st-stat-value">{{ summary.inactive }}</p>
           </div>
         </div>
-        <div class="st-card flex items-center gap-3 p-3.5">
-          <span class="st-head-icon st-head-icon--green"><CircleCheck class="h-3.5 w-3.5" /></span>
-          <div class="min-w-0">
-            <p class="text-[11px] text-ink-3">{{ t("展示中") }}</p>
-            <p class="mono text-[18px] font-semibold leading-tight text-ink">{{ summary.active }}</p>
-          </div>
-        </div>
-        <div class="st-card flex items-center gap-3 p-3.5">
-          <span class="st-head-icon st-head-icon--amber"><Clock class="h-3.5 w-3.5" /></span>
-          <div class="min-w-0">
-            <p class="text-[11px] text-ink-3">{{ t("待生效") }}</p>
-            <p class="mono text-[18px] font-semibold leading-tight text-ink">{{ summary.scheduled }}</p>
-          </div>
-        </div>
-        <div class="st-card flex items-center gap-3 p-3.5">
-          <span class="st-head-icon" :class="summary.inactive > 0 ? 'st-head-icon--rose' : 'st-head-icon--blue'">
-            <CircleAlert class="h-3.5 w-3.5" />
-          </span>
-          <div class="min-w-0">
-            <p class="text-[11px] text-ink-3">{{ t("已结束或停用") }}</p>
-            <p class="mono text-[18px] font-semibold leading-tight text-ink">{{ summary.inactive }}</p>
-          </div>
-        </div>
-      </div>
+      </section>
 
       <div v-if="items.length === 0" class="st-card">
         <EmptyState
@@ -454,16 +442,16 @@ onBeforeUnmount(() => {
         </EmptyState>
       </div>
 
-      <div v-else class="space-y-3">
+      <div v-else class="st-auto-grid">
         <article
           v-for="item in items"
           :key="item.id"
-          class="st-card border-l-[3px] p-4"
+          class="st-card flex flex-col border-l-[3px] p-4"
           :class="{ 'opacity-75': statusOf(item) === 'disabled' || statusOf(item) === 'ended' }"
           :style="{ borderLeftColor: levelAccent(item.level) }"
         >
           <div class="flex flex-wrap items-start justify-between gap-2">
-            <div class="flex min-w-0 items-start gap-2.5">
+            <div class="flex min-w-0 flex-1 items-start gap-2.5">
               <span class="st-head-icon mt-0.5" :class="levelIconClass(item.level)">
                 <component :is="levelIcon(item.level)" class="h-3.5 w-3.5" />
               </span>
@@ -497,7 +485,7 @@ onBeforeUnmount(() => {
             <div>{{ t("更新于 {time}", { time: formatFullTime(item.updatedAt) }) }}</div>
           </dl>
 
-          <div class="mt-3 flex flex-wrap items-center gap-1.5">
+          <div class="mt-auto flex flex-wrap items-center gap-1.5 pt-3">
             <UiButton variant="ghost" size="sm" @click="openEdit(item)">
               <Pencil class="h-3 w-3" />
               {{ t("编辑") }}

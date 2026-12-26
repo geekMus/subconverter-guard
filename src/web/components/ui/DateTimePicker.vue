@@ -343,7 +343,7 @@ function clear(): void {
 }
 
 .st-dtp-clear:hover {
-  background: var(--st-soft);
+  background: var(--st-bg-soft);
   color: var(--st-ink);
 }
 
@@ -353,8 +353,8 @@ function clear(): void {
   padding: 10px;
   border: 1px solid var(--st-line);
   border-radius: var(--st-r-lg);
-  background: var(--st-card);
-  box-shadow: var(--st-shadow-lg, 0 18px 48px rgb(15 23 42 / 18%));
+  background: var(--st-bg);
+  box-shadow: var(--st-shadow-3);
 }
 
 .st-dtp-head {
@@ -386,7 +386,7 @@ function clear(): void {
 }
 
 .st-dtp-nav:hover:not([data-disabled]) {
-  background: var(--st-soft);
+  background: var(--st-bg-soft);
   color: var(--st-ink);
 }
 
@@ -426,7 +426,7 @@ function clear(): void {
 }
 
 .st-dtp-day:hover:not([data-disabled]) {
-  background: var(--st-soft);
+  background: var(--st-bg-soft);
   color: var(--st-ink);
 }
 
@@ -503,8 +503,8 @@ function clear(): void {
   overflow-y: auto;
   border: 1px solid var(--st-line);
   border-radius: 10px;
-  background: var(--st-card);
-  box-shadow: var(--st-shadow-lg, 0 18px 48px rgb(15 23 42 / 18%));
+  background: var(--st-bg);
+  box-shadow: var(--st-shadow-3);
 }
 
 .st-dtp-option {
@@ -523,7 +523,7 @@ function clear(): void {
 }
 
 .st-dtp-option[data-highlighted] {
-  background: var(--st-soft);
+  background: var(--st-bg-soft);
   color: var(--st-ink);
 }
 
@@ -560,7 +560,7 @@ function clear(): void {
 }
 
 .st-dtp-link:hover {
-  background: var(--st-soft);
+  background: var(--st-bg-soft);
   color: var(--st-ink);
 }
 
@@ -578,7 +578,7 @@ function clear(): void {
 }
 
 .st-dtp-confirm:hover {
-  background: var(--st-brand-strong, var(--st-brand));
+  background: var(--st-brand-text);
 }
 
 @media (max-width: 639px) {
