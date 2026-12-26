@@ -4456,6 +4456,57 @@ pub async fn list_inspect_sources_handler(
     Json(serde_json::json!({ "targets": collect_inspect_targets(&settings) })).into_response()
 }
 
+fn inspect_local_rule_url(
+    settings: &RuntimeSettings,
+    raw_url: &str,
+    name_hint: Option<&str>,
+    public_only: bool,
+) -> Option<Response> {
+    let raw_url = raw_url.trim();
+    if raw_url.is_empty() {
+        return None;
+    }
+    if let Some(builtin) = crate::builtin_rules::rule_from_config_url(raw_url) {
+        if public_only && !settings.builtin_rules_enabled {
+            return Some(err_response(StatusCode::NOT_FOUND, "规则不存在"));
+        }
+        let label = name_hint
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .unwrap_or(builtin.label);
+        return Some(match inspect_external_content(builtin.static_config, Some(label)) {
+            Ok(report) => Json(report).into_response(),
+            Err(message) => err_response(StatusCode::BAD_REQUEST, &message),
+        });
+    }
+    let rule_id = dynamic_rule_id_from_config_url(raw_url)?;
+    if public_only {
+        let Some(item) = settings
+            .remote_configs
+            .iter()
+            .find(|item| item.dynamic_rule_id.as_deref() == Some(rule_id.as_str()))
+        else {
+            return Some(err_response(StatusCode::NOT_FOUND, "规则不存在"));
+        };
+        let Some(rule) = settings
+            .dynamic_rules
+            .iter()
+            .find(|rule| rule.id == rule_id && rule.status == "published")
+        else {
+            return Some(err_response(StatusCode::NOT_FOUND, "规则不存在"));
+        };
+        let mut report = inspect_dynamic_rule(rule);
+        if !item.label.trim().is_empty() {
+            report.name = item.label.trim().to_string();
+        }
+        return Some(Json(report).into_response());
+    }
+    let Some(rule) = settings.dynamic_rules.iter().find(|rule| rule.id == rule_id) else {
+        return Some(err_response(StatusCode::NOT_FOUND, "规则不存在"));
+    };
+    Some(Json(inspect_dynamic_rule(rule)).into_response())
+}
+
 pub async fn inspect_rule_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -4475,6 +4526,17 @@ pub async fn inspect_rule_handler(
             return err_response(StatusCode::NOT_FOUND, "规则不存在");
         };
         return Json(inspect_dynamic_rule(rule)).into_response();
+    }
+    if let Some(url) = body
+        .url
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        let settings = state.get_settings();
+        if let Some(response) = inspect_local_rule_url(&settings, url, body.name.as_deref(), false) {
+            return response;
+        }
     }
     inspect_external_request(&state, body).await
 }
@@ -4515,6 +4577,17 @@ pub async fn inspect_public_rule_handler(
             report.name = item.label.trim().to_string();
         }
         return Json(report).into_response();
+    }
+    if let Some(url) = body
+        .url
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        let settings = state.get_settings();
+        if let Some(response) = inspect_local_rule_url(&settings, url, body.name.as_deref(), true) {
+            return response;
+        }
     }
     inspect_external_request(&state, body).await
 }

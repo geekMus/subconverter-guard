@@ -52,8 +52,7 @@ const starVerified = computed(() => {
 const starStateLabel = computed(() => {
   const session = starSession.value;
   if (!session) return t("未验证");
-  if (session.ownerExempt) return t("仓库作者自动豁免");
-  if (session.starred) return t("已 Star");
+  if (session.ownerExempt || session.starred) return t("已 Star");
   return t("尚未 Star");
 });
 const starStateClass = computed(() => {

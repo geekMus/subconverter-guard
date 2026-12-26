@@ -9759,6 +9759,31 @@ custom_proxy_group=Proxy`select`.*
             assert_eq!(hidden.status(), StatusCode::NOT_FOUND, "{hidden_id}");
         }
 
+        let local_url_res = client
+            .post(format!("{public_base}/api/public/rules/inspect"))
+            .json(&json!({ "url": "https://rules.subgate.invalid/__sg/rules/subgate-default.ini" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(local_url_res.status(), StatusCode::OK);
+        let local_url_report: serde_json::Value = local_url_res.json().await.unwrap();
+        assert_eq!(local_url_report["targetKind"], "internal");
+        assert_eq!(local_url_report["name"], "公开展示规则");
+        assert_eq!(local_url_report["status"], "published");
+
+        for hidden_url in [
+            "https://rules.subgate.invalid/__sg/rules/dyn-private.ini",
+            "https://rules.subgate.invalid/__sg/rules/dyn-draft.ini",
+        ] {
+            let hidden = client
+                .post(format!("{public_base}/api/public/rules/inspect"))
+                .json(&json!({ "url": hidden_url }))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(hidden.status(), StatusCode::NOT_FOUND, "{hidden_url}");
+        }
+
         let external_res = client
             .post(format!("{public_base}/api/public/rules/inspect"))
             .json(&json!({ "content": fixture, "name": "外部测试" }))

@@ -62,7 +62,7 @@ Subgate 位于客户端与 subconverter 之间，负责鉴权前移、请求审�
 
 - **默认强制保留域名打码**：概览高频订阅 ID、订阅统计（含 `subId` / `key` / `subUrls`）、请求日志（含 `subIds`、`matchedRuleValue` 与实时 SSE 流）、短链管理、聚合订阅源与 `url` / `sub_id` 黑名单（含配置导出）默认保留协议与域名，对订阅 ID、敏感路径段与参数值进行结构化打码（数据库始终通过 `db.key` + AES-256-GCM 完整加密存储）；统计、筛选与转换不受影响。
 - **关闭脱敏需完成 Star 验证**：脱敏开关收拢在后台「系统 → 安全与维护 → 订阅地址脱敏与 GitHub Star」（「版本信息」弹窗提供快捷入口），默认开启；**关闭开关查看完整明文前必须先通过 GitHub Star 验证**（后端接口强制返回 `403` 校验，取消或解除验证后自动恢复打码）。
-- **Device Flow 零 scope 与持久化**：仓库与 OAuth App 均由项目内置，自托管零配置、动态解析仓库 owner 自动豁免；验证状态与加密令牌保存在 SQLite `star_sessions`（有效期一年），每天在后台异步单飞复核并区分 `401` 与 `403`/`429` 限流。
+- **Device Flow 零 scope 与持久化**：仓库与 OAuth App 均由项目内置，自托管零配置；验证状态与加密令牌保存在 SQLite `star_sessions`（有效期一年），每天在后台异步单飞复核并区分 `401` 与 `403`/`429` 限流。
 - **公开页页脚安全须知**：无论是否 Star，公开转换页底部页脚始终保留「安全与使用须知」常驻入口，点击弹出说明弹窗，提醒普通用户订阅链接与节点信息存在被记录或泄露的风险，请仅使用信任的服务或自建实例。
 - **版本更新说明与脱敏反馈**：「版本信息」弹窗支持查看 GHCR 版本对比、GitHub Release 更新说明摘要，以及一键生成不含任何敏感信息的 GitHub Issue 反馈链接。
 
@@ -192,7 +192,7 @@ bun run dev      # 开发模式默认管理密码：pw
 | --- | --- |
 | [docs/GUIDE.md](docs/GUIDE.md) | 功能、环境变量、路由与缓存、后台页面、公告与 Markdown、规则中心、管理 API、指标、存储与转换器托管 |
 | [docs/RULE_ENGINE.md](docs/RULE_ENGINE.md) | 规则编排与规则引擎：社区写法、静态分组删除、动态移除策略组与设计边界 |
-| [docs/STAR_GATE.md](docs/STAR_GATE.md) | GitHub Star 验证：Device Flow、作者自动豁免、配置项、数据边界与门禁接入 |
+| [docs/STAR_GATE.md](docs/STAR_GATE.md) | GitHub Star 验证：Device Flow、配置项、数据边界与门禁接入 |
 | [docs/DEPLOY.md](docs/DEPLOY.md) | 生产部署：Compose、`docker run`、DPanel / Portainer、镜像默认值、升级回滚与安全边界 |
 | [docs/operations.md](docs/operations.md) | 镜像发布、日期版本、容器更新、转换器运维、分支规则与 GitHub Actions |
 

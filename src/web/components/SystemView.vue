@@ -772,10 +772,7 @@ onMounted(() => {
                     rel="noopener noreferrer"
                     class="st-star-login"
                   >@{{ starSession.login }}</a>
-                  <span v-if="starSession.ownerExempt" class="st-pill st-pill--ok">
-                    <ShieldCheck class="h-3 w-3" /> {{ t("仓库作者自动豁免") }}
-                  </span>
-                  <span v-else-if="starSession.starred" class="st-pill st-pill--ok">
+                  <span v-if="starSession.starred || starSession.ownerExempt" class="st-pill st-pill--ok">
                     <Star class="h-3 w-3" /> {{ t("已 Star") }}
                   </span>
                   <span v-else class="st-pill st-pill--warn">
@@ -830,7 +827,7 @@ onMounted(() => {
               </span>
               <div class="st-star-account-text">
                 <p class="st-star-setting-title">{{ t("尚未完成 GitHub Star 验证") }}</p>
-                <p class="st-star-setting-desc">{{ t("零 scope 授权，仅核验公开身份与是否已点亮 Star；仓库作者自动豁免。") }}</p>
+                <p class="st-star-setting-desc">{{ t("零 scope 授权，仅核验公开身份与是否已点亮 Star。") }}</p>
               </div>
             </div>
             <div class="st-star-account-actions">

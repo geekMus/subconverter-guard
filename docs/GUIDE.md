@@ -130,7 +130,6 @@
 - **项目内置、部署者零配置**：仓库来自 Cargo `repository` 构建元数据，Client ID 来自 `server/star_gate.rs` 的 `PROJECT_CLIENT_ID`；如需自建分支覆盖，可通过环境变量 `GITHUB_CLIENT_ID` / `GITHUB_REPOSITORY` 或设置字段 `starGate.clientId` / `starGate.repo` 覆盖。
 - **默认强制保留域名打码**：订阅统计、请求日志（含实时 SSE）、短链管理、聚合订阅源与 URL 黑名单（含配置导出）默认保留域名、对敏感路径与参数打码；关闭脱敏开关（`maskSubscriptionUrls = false`）**必须先完成 GitHub Star 验证**（未验证接口返回 `403`，取消/解除验证自动恢复打码）。数据库始终通过 `db.key` + AES-256-GCM 完整加密保存。
 - **公开页页脚安全须知**：无论是否 Star，公开转换页底部页脚始终保留「安全与使用须知」常驻入口，点击弹出说明弹窗，告知用户订阅链接存在被记录或泄露的风险。
-- **作者自动豁免**：仓库 owner 由 `GET /repos/{owner}/{repo}` 解析，与登录账号比对后豁免，不写死作者。
 - **验证状态与异步复核**：验证结果与加密后的 GitHub 令牌持久化在 SQLite 的 `star_sessions` 表（密钥为同目录 `db.key`，损坏或不可读写时直接报错拒绝启动），进程重启、换浏览器或 Cookie 丢失后由数据库恢复；独立 Cookie `sg_star`（HttpOnly、SameSite=Strict，有效期一年）只作为索引。Star 状态每天在后台异步单飞复核一次，区分 `401` 与 `403`/`429` 限流。
 - **管理接口**：`GET /api/admin/star/status`、`POST /api/admin/star/device/start`、`POST /api/admin/star/device/poll`、`POST /api/admin/star/refresh`、`POST /api/admin/star/reset`、`PUT /api/admin/subscription-url-mask`。
 - 完整说明见 [STAR_GATE.md](./STAR_GATE.md)。

@@ -18,7 +18,7 @@
 | [DEPLOY.md](./DEPLOY.md) | 生产部署：镜像与架构、Docker Compose、`docker run`、DPanel / Portainer、反向代理与安全边界、升级回滚 |
 | [GUIDE.md](./GUIDE.md) | 使用与配置指南：端口与端点、环境变量、路由与缓存、后台页面、公告与 Markdown、规则中心、管理 API、指标、存储与转换器托管 |
 | [RULE_ENGINE.md](./RULE_ENGINE.md) | 规则编排与规则引擎：社区写法、静态分组删除、动态移除策略组、设计原则与后续方向 |
-| [STAR_GATE.md](./STAR_GATE.md) | GitHub Star 验证：Device Flow、作者自动豁免、配置项、数据边界与门禁接入方式 |
+| [STAR_GATE.md](./STAR_GATE.md) | GitHub Star 验证：Device Flow、配置项、数据边界与门禁接入方式 |
 | [operations.md](./operations.md) | 运维与发布：日期版本、四架构镜像发布、容器更新、托管转换器运维、分支规则与 GitHub Actions |
 
 ## 开发与协作

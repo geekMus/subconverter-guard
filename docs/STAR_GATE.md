@@ -1,13 +1,12 @@
 # GitHub Star 验证
 
-Subgate 默认强制对管理端中的具体订阅地址进行**保留域名打码**（数据库始终通过 `db.key` + AES-256-GCM 完整加密保存）。未完成 GitHub Star 验证的部署者无法关闭脱敏开关查看进来的具体订阅地址；完成 Star 验证（或仓库作者本人）后，可在「系统 → 安全与维护」关闭脱敏开关查看完整地址。
+Subgate 默认强制对管理端中的具体订阅地址进行**保留域名打码**（数据库始终通过 `db.key` + AES-256-GCM 完整加密保存）。未完成 GitHub Star 验证的部署者无法关闭脱敏开关查看进来的具体订阅地址；完成 Star 验证后，可在「系统 → 安全与维护」关闭脱敏开关查看完整地址。
 
 此外，无论是否 Star，公开转换页底部页脚始终保留「安全与使用须知」常驻入口，点击弹出说明弹窗，明确告知普通用户订阅链接存在被记录或泄露的风险，请仅使用信任的服务或自建实例。
 
 ## 目标与边界
 
 - 提供可复用的「Star 已验证」判定，供后续按功能启用（例如订阅审计）。
-- 仓库 owner（作者）自动豁免：owner 从 GitHub 仓库接口动态解析，不写死任何人。
 - 不引入第三方依赖或托管服务，只与 GitHub 官方接口通信。
 - 不在数据库、日志或前端保存 GitHub 访问令牌。
 
@@ -20,7 +19,6 @@ Subgate 默认强制对管理端中的具体订阅地址进行**保留域名打�
 | 申请设备码 | `POST https://github.com/login/device/code` | 表单 `client_id`；返回 `device_code`、`user_code`、`verification_uri`、`expires_in`、`interval` |
 | 换取令牌 | `POST https://github.com/login/oauth/access_token` | `grant_type=urn:ietf:params:oauth:grant-type:device_code`；轮询直到 `authorization_pending` 结束 |
 | 读取身份 | `GET https://api.github.com/user` | 登录名与头像 |
-| 解析 owner | `GET https://api.github.com/repos/{owner}/{repo}` | 取 `owner.login`，用于作者豁免 |
 | 校验 Star | `GET https://api.github.com/user/starred/{owner}/{repo}` | `204` 已 Star，`404` 未 Star |
 
 社区实现参考：`staron`（[npm](https://www.npmjs.com/package/staron)、[crates.io](https://crates.io/crates/staron)）同样使用 Device Flow，但定位是 CLI 与前端框架中间件（阻塞进程、终端提示、本地文件缓存），与 Subgate 自建的 axum 后端、后台登录态与设置持久化模型不匹配，因此本项目按上述端点直接实现，不引入该依赖。
@@ -58,7 +56,7 @@ Star 验证验证的是**项目本身**：仓库和 OAuth App 都属于项目，
 
 1. 打开后台「系统 → 安全与维护 → 订阅地址脱敏与 GitHub Star」（或侧栏底部「版本信息」弹窗里的验证入口），页面展示当前脱敏开关与验证状态。
 2. 尝试关闭「订阅地址脱敏」开关或点击「开始 GitHub 验证」时，弹窗显示设备验证码与验证地址；在 GitHub 输入验证码并授权。若授权成功但尚未点亮 Star，弹窗会保持打开并提供「去仓库点亮 Star」与「我已点亮，重新检查」。
-3. 页面按 GitHub 返回的 `interval` 轮询（遵循 `slow_down` 动态降频，标签页切到后台时自动暂停），成功后显示登录名、头像与状态：仓库作者显示「仓库作者自动豁免」，普通账号显示「已 Star」或「尚未 Star」。
+3. 页面按 GitHub 返回的 `interval` 轮询（遵循 `slow_down` 动态降频，标签页切到后台时自动暂停），成功后显示登录名、头像与状态：「已 Star」或「尚未 Star」。
 4. 可随时「刷新状态」重新校验，或「解除验证」删除数据库中的验证记录（重启或换浏览器后也不会恢复，且订阅地址会立即自动恢复打码）。
 
 ## 数据与安全
@@ -67,7 +65,6 @@ Star 验证验证的是**项目本身**：仓库和 OAuth App 都属于项目，
 - **重启、换浏览器自动恢复**：只要数据库与 `db.key` 一起保留，进程重启、清空 Cookie、更换浏览器或访问地址变化后，后台登录成功即用数据库里最近一次验证恢复状态并补发 Cookie，不需要重新走 GitHub 授权；`db.key` 丢失或损坏时进程会拒绝静默回退到弱密钥。
 - **只保留最近一次验证**：新的验证会替换旧记录；「解除验证」会同时删除数据库记录与恢复标识，重启后也不会重新出现。
 - **后台异步每日复核（单飞 + 限流保护）**：距上次复核超过 24 小时时，访问状态接口会立即返回缓存结果并在后台异步单飞复核（不阻塞首屏）。更新状态时只更新状态列与时间戳，不重加密令牌；仅 `401` 认定授权失效并删除会话，`403`/`429` 按限流临时错误保留会话并退避 15 分钟。
-- **作者豁免来自 GitHub**：owner 只从 `GET /repos/{owner}/{repo}` 读取，绝不根据登录用户名推断，避免任意账号自我豁免。
 - **失败不降级**：GitHub API 不可达或仓库不可公开读取时返回明确错误，不会把账号当作已验证。
 - **不申请 scope**：零 scope 只能读取公开身份与 star 状态，不能访问私有仓库或修改任何 GitHub 数据。
 
@@ -112,7 +109,7 @@ if let Some(response) = crate::star_gate::require_starred(&state, &headers, "sub
 }
 ```
 
-判定规则：`enabled = false` 或功能不在 `protectedFeatures` 中时直接放行；否则要求当前会话存在未过期的验证结果，且「已 Star」或「作者豁免」之一成立。当前阶段没有任何调用点，因此不拦截任何操作。
+判定规则：`enabled = false` 或功能不在 `protectedFeatures` 中时直接放行；否则要求当前会话存在未过期的验证结果，且处于「已 Star」状态。当前阶段没有任何调用点，因此不拦截任何操作。
 
 ## 排障
 

@@ -6,7 +6,6 @@ export const part26: Record<string, string> = {
   "尚未配置 Client ID": "No Client ID configured",
   "当前值来自环境变量 GITHUB_REPOSITORY": "Using the GITHUB_REPOSITORY environment variable",
   "尚未配置仓库": "No repository configured",
-  "仓库作者：{owner}": "Repository owner: {owner}",
   "已保存 Star 验证设置": "Star verification settings saved",
   "请在 GitHub 输入验证码 {code}": "Enter the code {code} on GitHub",
   "验证码已过期，请重新获取": "The device code expired; request a new one",
@@ -21,15 +20,12 @@ export const part26: Record<string, string> = {
   "验证状态": "Verification status",
   "验证一次即可长期使用；Star 状态每天复核一次，取消 Star 后受保护功能会重新受限。":
     "Verify once and keep access; the star status is rechecked daily, and protected features are limited again if the star is removed.",
-  "仓库作者自动豁免": "Repository owner exempt",
   "已 Star": "Starred",
   "尚未 Star": "Not starred yet",
   "验证有效期至 {time}": "Valid until {time}",
   "刷新状态": "Refresh status",
   "解除验证": "Clear verification",
   "尚未完成 GitHub Star 验证": "GitHub star verification not completed",
-  "完成验证后可证明你已为项目点亮 Star；仓库作者由 GitHub 接口自动识别并豁免，无需 Star。":
-    "Verifying proves you starred the project; the repository owner is detected from GitHub and exempted automatically.",
   "设备验证码": "Device code",
   "复制验证码": "Copy code",
   "打开 GitHub 验证页面": "Open GitHub verification page",
@@ -198,8 +194,8 @@ export const part26: Record<string, string> = {
     "GitHub Star verification is not completed, so mandatory masking stays active until verified.",
   "数据库始终通过 db.key（AES-256-GCM）加密存储完整订阅地址，统计、筛选与转换不受影响。":
     "Full subscription URLs are always stored encrypted with db.key (AES-256-GCM); stats, filters and conversion are unaffected.",
-  "零 scope 授权，仅核验公开身份与是否已点亮 Star；仓库作者自动豁免。":
-    "Zero-scope OAuth verifying only public identity and star status; repository owner is exempted automatically.",
+  "零 scope 授权，仅核验公开身份与是否已点亮 Star。":
+    "Zero-scope OAuth verifying only public identity and star status.",
   "当前已开启订阅地址脱敏（仅保留域名），可在「系统 → 安全与维护」关闭。":
     "Subscription URL masking is currently on (domains preserved); you can disable it under System → Security & Maintenance.",
   "订阅地址默认已打码（仅保留域名），完成 GitHub Star 验证后可关闭脱敏查看完整地址。":
