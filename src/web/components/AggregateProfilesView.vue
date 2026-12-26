@@ -40,7 +40,7 @@ import UiSelect from "./ui/UiSelect.vue";
 import UiSwitch from "./ui/UiSwitch.vue";
 
 const emit = defineEmits<{
-  notify: [msg: string, tone?: "ok" | "err"];
+  notify: [msg: string, tone?: "ok" | "err" | "warn"];
   openPublicSettings: [section?: "services" | "shortlink" | "base-url"];
   openSources: [];
 }>();

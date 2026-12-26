@@ -34,12 +34,14 @@ import {
   defineComponent,
   h,
   nextTick,
+  onBeforeUnmount,
   onMounted,
   reactive,
   ref,
   watch,
 } from "vue";
 import type { ComponentPublicInstance } from "vue";
+import { isCustomProtocolUrl, watchClientImportFallback } from "@shared/clientImport";
 import { tagStyle } from "../shared/remoteConfig";
 import type {
   AnnouncementLevel,
@@ -103,7 +105,7 @@ interface PublicConfig {
   announcements?: PublicAnnouncement[];
 }
 
-type ToastTone = "ok" | "err";
+type ToastTone = "ok" | "err" | "warn";
 type ThemeOption = {
   value: "system" | "light" | "dark";
   label: string;
@@ -583,13 +585,50 @@ const serviceNotice = computed(() => {
 function notify(message: string, tone: ToastTone = "ok") {
   ElMessage({
     message,
-    type: tone === "err" ? "error" : "success",
-    duration: tone === "err" ? 5000 : 3200,
+    type: tone === "err" ? "error" : tone === "warn" ? "warning" : "success",
+    duration: tone === "err" ? 5000 : tone === "warn" ? 4500 : 3200,
     grouping: true,
     showClose: true,
     customClass: "st-el-message",
   });
 }
+
+const importFallbackClient = ref("");
+let cancelImportWatch: (() => void) | null = null;
+
+function clearImportFallback() {
+  cancelImportWatch?.();
+  cancelImportWatch = null;
+  importFallbackClient.value = "";
+}
+
+function handleQuickImportClick(event: MouseEvent, item: QuickImportItem) {
+  if (
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey ||
+    event.button !== 0 ||
+    item.external ||
+    !isCustomProtocolUrl(item.href)
+  ) {
+    return;
+  }
+  clearImportFallback();
+  cancelImportWatch = watchClientImportFallback(() => {
+    cancelImportWatch = null;
+    importFallbackClient.value = item.label;
+    notify(
+      t("未能唤起 {client}，请确认已安装客户端，或复制链接手动导入", {
+        client: item.label,
+      }),
+      "warn",
+    );
+  });
+}
+
+watch(activeImportUrl, clearImportFallback);
+onBeforeUnmount(clearImportFallback);
 
 function switchFeature(next: "convert" | "inspect") {
   activeFeature.value = next;
@@ -1915,10 +1954,49 @@ onMounted(async () => {
                             :rel="item.external ? 'noopener noreferrer' : undefined"
                             class="pub-import-btn"
                             :class="{ 'is-matched': item.matched }"
+                            @click="handleQuickImportClick($event, item)"
                           >
                             <ExternalLink class="pub-import-btn__icon" aria-hidden="true" />
                             <span>{{ item.label }}</span>
                           </a>
+                        </div>
+                        <div v-if="importFallbackClient" class="pub-import-fallback" role="alert">
+                          <TriangleAlert class="pub-import-fallback__icon" aria-hidden="true" />
+                          <div class="pub-import-fallback__content">
+                            <p class="pub-import-fallback__text">
+                              {{
+                                t(
+                                  "未能唤起 {client}，可能未安装客户端、未关联协议，或在内置浏览器中被拦截。可复制链接手动导入或使用二维码扫码。",
+                                  { client: importFallbackClient },
+                                )
+                              }}
+                            </p>
+                            <div class="pub-import-fallback__actions">
+                              <button
+                                type="button"
+                                class="pub-import-fallback__copy"
+                                @click="
+                                  copyText(
+                                    activeImportUrl,
+                                    shortUrl ? t('订阅短链') : t('订阅链接'),
+                                    'import-fallback',
+                                  )
+                                "
+                              >
+                                <Check v-if="isCopied('import-fallback')" aria-hidden="true" />
+                                <Copy v-else aria-hidden="true" />
+                                <span>{{ isCopied("import-fallback") ? t("已复制") : t("复制链接") }}</span>
+                              </button>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            class="pub-import-fallback__close"
+                            :aria-label="t('关闭提示')"
+                            @click="clearImportFallback"
+                          >
+                            <X aria-hidden="true" />
+                          </button>
                         </div>
                         <p class="pub-quick-import__hint">
                           {{

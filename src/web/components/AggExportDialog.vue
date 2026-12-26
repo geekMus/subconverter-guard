@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isCustomProtocolUrl, watchClientImportFallback } from "@shared/clientImport";
 import { t } from "@shared/i18n";
 import type { AggOutputFormat, AggProfileView, RemoteConfigItem } from "@shared/types";
 import {
@@ -8,8 +9,10 @@ import {
   Globe,
   Smartphone,
   Sparkles,
+  TriangleAlert,
+  X,
 } from "lucide-vue-next";
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { copyToClipboard } from "../clipboard";
 import { useCopyFeedback } from "../composables/useCopyFeedback";
 import { generateQrSvg } from "@shared/qrcode";
@@ -36,7 +39,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   "update:open": [open: boolean];
-  notify: [msg: string, tone?: "ok" | "err"];
+  notify: [msg: string, tone?: "ok" | "err" | "warn"];
   openPublicSettings: [section?: "services" | "shortlink" | "base-url"];
 }>();
 
@@ -215,6 +218,49 @@ async function copyText(text: string, key: string, msg: string) {
   }
 }
 
+const importFallbackClient = ref("");
+let cancelImportWatch: (() => void) | null = null;
+
+function clearImportFallback() {
+  cancelImportWatch?.();
+  cancelImportWatch = null;
+  importFallbackClient.value = "";
+}
+
+function handleClientImportClick(event: MouseEvent, label: string, href: string) {
+  if (
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey ||
+    event.button !== 0 ||
+    !isCustomProtocolUrl(href)
+  ) {
+    return;
+  }
+  clearImportFallback();
+  cancelImportWatch = watchClientImportFallback(() => {
+    cancelImportWatch = null;
+    importFallbackClient.value = label;
+    emit(
+      "notify",
+      t("未能唤起 {client}，请确认已安装客户端，或复制链接手动导入", {
+        client: label,
+      }),
+      "warn",
+    );
+  });
+}
+
+watch(
+  () => [props.open, displayUrl.value] as const,
+  () => {
+    clearImportFallback();
+  },
+);
+
+onBeforeUnmount(clearImportFallback);
+
 function goConfigureBaseUrl() {
   emit("update:open", false);
   emit("openPublicSettings", "base-url");
@@ -330,15 +376,27 @@ function goConfigureBaseUrl() {
               <span class="text-xs font-semibold text-ink">{{ t("一键导入客户端") }}</span>
             </div>
             <div class="grid grid-cols-2 gap-2">
-              <a :href="importLinks.clash" class="st-exp-import-btn">
+              <a
+                :href="importLinks.clash"
+                class="st-exp-import-btn"
+                @click="handleClientImportClick($event, 'Clash / Verge', importLinks.clash)"
+              >
                 <ExternalLink class="h-3.5 w-3.5 shrink-0" />
                 <span>Clash / Verge</span>
               </a>
-              <a :href="importLinks.shadowrocket" class="st-exp-import-btn">
+              <a
+                :href="importLinks.shadowrocket"
+                class="st-exp-import-btn"
+                @click="handleClientImportClick($event, 'Shadowrocket', importLinks.shadowrocket)"
+              >
                 <ExternalLink class="h-3.5 w-3.5 shrink-0" />
                 <span>Shadowrocket</span>
               </a>
-              <a :href="importLinks.singbox" class="st-exp-import-btn">
+              <a
+                :href="importLinks.singbox"
+                class="st-exp-import-btn"
+                @click="handleClientImportClick($event, 'Sing-Box', importLinks.singbox)"
+              >
                 <ExternalLink class="h-3.5 w-3.5 shrink-0" />
                 <span>Sing-Box</span>
               </a>
@@ -346,6 +404,36 @@ function goConfigureBaseUrl() {
                 <ExternalLink class="h-3.5 w-3.5 shrink-0" />
                 <span>{{ t("浏览器打开") }}</span>
               </a>
+            </div>
+            <div v-if="importFallbackClient" class="st-exp-import-fallback" role="alert">
+              <TriangleAlert class="st-exp-import-fallback-icon" aria-hidden="true" />
+              <div class="min-w-0 flex-1 space-y-2">
+                <p class="m-0 text-xs leading-relaxed">
+                  {{
+                    t(
+                      "未能唤起 {client}，可能未安装客户端、未关联协议，或在内置浏览器中被拦截。可复制链接手动导入或使用二维码扫码。",
+                      { client: importFallbackClient },
+                    )
+                  }}
+                </p>
+                <UiButton
+                  variant="quiet"
+                  size="sm"
+                  @click="copyText(displayUrl, 'exp:fallback', t('已复制订阅链接'))"
+                >
+                  <Check v-if="isCopied('exp:fallback')" class="h-3.5 w-3.5" />
+                  <Copy v-else class="h-3.5 w-3.5" />
+                  {{ isCopied("exp:fallback") ? t("已复制") : t("复制链接") }}
+                </UiButton>
+              </div>
+              <button
+                type="button"
+                class="st-exp-import-fallback-close"
+                :aria-label="t('关闭提示')"
+                @click="clearImportFallback"
+              >
+                <X class="h-3.5 w-3.5" />
+              </button>
             </div>
             <p class="text-[11px] leading-relaxed text-ink-3">
               {{ t("聚合链接已使用匿名令牌隔离原始订阅源，可直接扫码或一键导入客户端；如需作废旧链接，可在「统计与日志」中重置。") }}
@@ -540,6 +628,43 @@ function goConfigureBaseUrl() {
     color: var(--st-brand-text);
   }
 }
+.st-exp-import-fallback {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--st-warn) 32%, var(--st-line));
+  border-radius: 10px;
+  background: var(--st-warn-soft);
+  color: var(--st-warn);
+}
+.st-exp-import-fallback-icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin-top: 2px;
+}
+.st-exp-import-fallback-close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  margin: -3px -4px -3px 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: currentColor;
+  opacity: 0.78;
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .st-exp-import-fallback-close:hover {
+    opacity: 1;
+    background: color-mix(in srgb, var(--st-warn) 14%, transparent);
+  }
+}
 .st-exp-qr-box {
   display: flex;
   flex: none;
@@ -564,7 +689,44 @@ function goConfigureBaseUrl() {
     flex-direction: column;
     align-items: stretch;
   }
-  .st-exp-qr-box {
+  .st-exp-import-fallback {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--st-warn) 32%, var(--st-line));
+  border-radius: 10px;
+  background: var(--st-warn-soft);
+  color: var(--st-warn);
+}
+.st-exp-import-fallback-icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin-top: 2px;
+}
+.st-exp-import-fallback-close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  margin: -3px -4px -3px 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: currentColor;
+  opacity: 0.78;
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .st-exp-import-fallback-close:hover {
+    opacity: 1;
+    background: color-mix(in srgb, var(--st-warn) 14%, transparent);
+  }
+}
+.st-exp-qr-box {
     width: 100%;
   }
 }
