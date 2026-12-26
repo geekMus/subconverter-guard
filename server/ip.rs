@@ -160,8 +160,29 @@ pub fn resolve_client_ip_with_set(
         return peer_str;
     }
 
-    // Reverse proxies such as Nginx always overwrite X-Real-IP with $remote_addr
-    // (after real_ip restoration), so prefer it over client-forwardable headers.
+    // Walk all X-Forwarded-For header values right-to-left past trusted proxies.
+    let mut xff_chain: Vec<IpAddr> = Vec::new();
+    for header_val in headers.get_all("x-forwarded-for") {
+        if let Ok(xff) = header_val.to_str() {
+            for part in xff.split(',') {
+                if let Some(addr) = parse_ip_candidate(part).map(canonical_ip_addr) {
+                    xff_chain.push(addr);
+                }
+            }
+        }
+    }
+    if !xff_chain.is_empty() {
+        for candidate in xff_chain.iter().rev() {
+            if !trusted_proxies.contains(*candidate) {
+                return candidate.to_string();
+            }
+        }
+        if let Some(first) = xff_chain.first() {
+            return first.to_string();
+        }
+    }
+
+    // Fall back to X-Real-IP / CF-Connecting-IP only when X-Forwarded-For is absent.
     if let Some(real_ip) = headers.get("x-real-ip").and_then(|v| v.to_str().ok())
         && let Some(addr) = parse_ip_candidate(real_ip)
     {
@@ -172,21 +193,6 @@ pub fn resolve_client_ip_with_set(
         && let Some(addr) = parse_ip_candidate(cf)
     {
         return canonical_ip_addr(addr).to_string();
-    }
-
-    if let Some(xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
-        let chain: Vec<IpAddr> = xff
-            .split(',')
-            .filter_map(|part| parse_ip_candidate(part).map(canonical_ip_addr))
-            .collect();
-        for candidate in chain.iter().rev() {
-            if !trusted_proxies.contains(*candidate) {
-                return candidate.to_string();
-            }
-        }
-        if let Some(first) = chain.first() {
-            return first.to_string();
-        }
     }
 
     peer_str
@@ -258,17 +264,33 @@ mod tests {
             "10.0.0.2"
         );
 
+        // Forged CF-Connecting-IP / X-Real-IP must NOT override X-Forwarded-For from a trusted proxy.
         headers.insert("cf-connecting-ip", HeaderValue::from_static("198.51.100.7"));
-        assert_eq!(
-            resolve_client_ip(&headers, Some("10.0.0.2".parse().unwrap()), true, &trusted),
-            "198.51.100.7"
-        );
-
-        // Nginx overwrites X-Real-IP with the restored peer address; it must win
-        // over a client-supplied CF-Connecting-IP / X-Forwarded-For.
         headers.insert("x-real-ip", HeaderValue::from_static("203.0.113.42"));
         assert_eq!(
             resolve_client_ip(&headers, Some("10.0.0.2".parse().unwrap()), true, &trusted),
+            "203.0.113.9"
+        );
+
+        // Multiple X-Forwarded-For header lines must be joined in order.
+        let mut multi_xff = HeaderMap::new();
+        multi_xff.append("x-forwarded-for", HeaderValue::from_static("198.51.100.7"));
+        multi_xff.append("x-forwarded-for", HeaderValue::from_static("203.0.113.55, 10.0.0.5"));
+        assert_eq!(
+            resolve_client_ip(&multi_xff, Some("10.0.0.2".parse().unwrap()), true, &trusted),
+            "203.0.113.55"
+        );
+
+        // Fall back to X-Real-IP / CF-Connecting-IP when X-Forwarded-For is absent.
+        let mut fallback = HeaderMap::new();
+        fallback.insert("cf-connecting-ip", HeaderValue::from_static("198.51.100.7"));
+        assert_eq!(
+            resolve_client_ip(&fallback, Some("10.0.0.2".parse().unwrap()), true, &trusted),
+            "198.51.100.7"
+        );
+        fallback.insert("x-real-ip", HeaderValue::from_static("203.0.113.42"));
+        assert_eq!(
+            resolve_client_ip(&fallback, Some("10.0.0.2".parse().unwrap()), true, &trusted),
             "203.0.113.42"
         );
     }

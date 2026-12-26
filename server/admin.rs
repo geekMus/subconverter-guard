@@ -20,7 +20,7 @@ use crate::app::AppState;
 use crate::backend_adapter::BackendAdapterKind;
 use crate::auth::{
     REMEMBER_TTL_MS, REMEMBER_TTL_SECS, SESSION_COOKIE, base32_encode, generate_totp_secret_hex,
-    sha256_hex, totp_otpauth_uri, verify_totp_code,
+    sha256_hex, totp_otpauth_uri,
 };
 use crate::db::{ConfigImportBackend, ConfigImportPlan, LogQueryFilter, now_ms};
 use crate::geo::normalize_geo_settings;
@@ -135,7 +135,8 @@ fn cookie_token(headers: &HeaderMap) -> Option<String> {
 /// Mark the session cookie Secure when the admin console is reached through a
 /// trusted HTTPS reverse proxy (X-Forwarded-Proto: https).
 pub(crate) fn secure_cookie_suffix(headers: &HeaderMap, state: &AppState) -> &'static str {
-    let https = state.get_settings().trust_proxy
+    let peer_trusted = state.get_settings().trust_proxy;
+    let https = peer_trusted
         && headers
             .get("x-forwarded-proto")
             .and_then(|v| v.to_str().ok())
@@ -204,6 +205,10 @@ fn authenticated_expiry(headers: &HeaderMap, state: &AppState) -> Option<Option<
     if let Some(session) = cookie_session(headers, state) {
         return Some(Some(session.expires_at));
     }
+    // Reject password-as-Bearer whenever TOTP 2FA is enabled so 2FA cannot be bypassed.
+    if state.totp_enabled() {
+        return None;
+    }
     if let Some(token) = bearer_token(headers)
         && state.verify_admin_password(token)
     {
@@ -257,6 +262,9 @@ fn verify_bearer_with_limit(
             &format!("认证失败次数过多，请 {retry_after} 秒后再试"),
         ));
     }
+    if state.totp_enabled() {
+        return Ok(false);
+    }
     if state.verify_admin_password(&token) {
         state.sessions.clear_login_failures(&ip);
         return Ok(true);
@@ -294,13 +302,15 @@ pub(crate) fn audit(
 ) {
     let ip_value = if !ip.is_empty() {
         ip.to_string()
-    } else {
+    } else if state.get_settings().trust_proxy {
         headers
-            .and_then(|h| h.get("x-forwarded-for"))
+            .and_then(|h| h.get_all("x-forwarded-for").iter().next_back())
             .and_then(|v| v.to_str().ok())
-            .map(|s| s.split(',').next().unwrap_or(s).trim().to_string())
-            .filter(|s| !s.is_empty())
+            .map(|s| s.split(',').next_back().unwrap_or(s).trim().to_string())
+            .filter(|s| s.parse::<std::net::IpAddr>().is_ok())
             .unwrap_or_else(|| "admin".into())
+    } else {
+        "admin".into()
     };
     let _ = state
         .db
@@ -422,7 +432,7 @@ pub async fn login(
     let trimmed_candidate = candidate.trim();
     let matched_password = if state.verify_admin_password(candidate) {
         candidate
-    } else if state.verify_admin_password(trimmed_candidate) {
+    } else if trimmed_candidate != candidate && state.verify_admin_password(trimmed_candidate) {
         trimmed_candidate
     } else {
         state.sessions.record_login_failure(&ip);
@@ -509,11 +519,19 @@ pub struct ChangePasswordBody {
 
 pub async fn change_password(
     State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(body): Json<ChangePasswordBody>,
 ) -> Response {
     if let Some(r) = require_auth(&headers, &state) {
         return r;
+    }
+    let ip = admin_request_ip(&headers, Some(addr), &state);
+    if let Some(retry_after) = state.sessions.login_retry_after_secs(&ip) {
+        return retry_after_response(
+            retry_after,
+            &format!("认证失败次数过多，请 {retry_after} 秒后再试"),
+        );
     }
     let was_remember = cookie_session(&headers, &state)
         .map(|session| session.remember)
@@ -535,16 +553,18 @@ pub async fn change_password(
         && (current_raw == current_password
             || !state.verify_admin_password(&current_password))
     {
+        state.sessions.record_login_failure(&ip);
         audit(
             &state,
             Some(&headers),
-            "",
+            &ip,
             "password.change.failure",
             "admin",
             "current password mismatch",
         );
         return err_response(StatusCode::UNAUTHORIZED, "当前密码不正确");
     }
+    state.sessions.clear_login_failures(&ip);
     if let Err(error) = state.update_admin_password(&new_password) {
         return err_response(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -634,11 +654,19 @@ pub async fn totp_setup_handler(State(state): State<AppState>, headers: HeaderMa
 
 pub async fn totp_enable_handler(
     State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(body): Json<TotpCodeBody>,
 ) -> Response {
     if let Some(r) = require_auth(&headers, &state) {
         return r;
+    }
+    let ip = admin_request_ip(&headers, Some(addr), &state);
+    if let Some(retry_after) = state.sessions.login_retry_after_secs(&ip) {
+        return retry_after_response(
+            retry_after,
+            &format!("认证失败次数过多，请 {retry_after} 秒后再试"),
+        );
     }
     if state.totp_enabled() {
         return err_response(StatusCode::BAD_REQUEST, "两步验证已启用");
@@ -647,14 +675,19 @@ pub async fn totp_enable_handler(
         return err_response(StatusCode::BAD_REQUEST, "请先获取两步验证密钥");
     };
     let now_secs = (now_ms() / 1000) as u64;
-    if !verify_totp_code(&secret, &body.code, now_secs) {
+    let Some(step) = crate::auth::verify_totp_code_step(&secret, &body.code, now_secs) else {
+        state.sessions.record_login_failure(&ip);
+        return err_response(StatusCode::BAD_REQUEST, "验证码不正确或已过期");
+    };
+    if !state.sessions.accept_totp_step(step) {
         return err_response(StatusCode::BAD_REQUEST, "验证码不正确或已过期");
     }
+    state.sessions.clear_login_failures(&ip);
     if let Err(e) = state.save_totp_secret(&secret) {
         return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
     }
     state.set_pending_totp_secret(None);
-    audit(&state, Some(&headers), "", "security.totp.enable", "admin", "");
+    audit(&state, Some(&headers), &ip, "security.totp.enable", "admin", "");
     Json(json!({ "ok": true, "enabled": true })).into_response()
 }
 
@@ -668,25 +701,36 @@ pub struct TotpDisableBody {
 
 pub async fn totp_disable_handler(
     State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(body): Json<TotpDisableBody>,
 ) -> Response {
     if let Some(r) = require_auth(&headers, &state) {
         return r;
     }
+    let ip = admin_request_ip(&headers, Some(addr), &state);
+    if let Some(retry_after) = state.sessions.login_retry_after_secs(&ip) {
+        return retry_after_response(
+            retry_after,
+            &format!("认证失败次数过多，请 {retry_after} 秒后再试"),
+        );
+    }
     if !state.verify_admin_password(&body.current_password) {
+        state.sessions.record_login_failure(&ip);
         return err_response(StatusCode::BAD_REQUEST, "当前密码不正确");
     }
     if !state.totp_enabled() {
         return err_response(StatusCode::BAD_REQUEST, "两步验证未启用");
     }
     if !state.verify_totp_now(&body.code) {
+        state.sessions.record_login_failure(&ip);
         return err_response(StatusCode::BAD_REQUEST, "两步验证码不正确");
     }
+    state.sessions.clear_login_failures(&ip);
     if let Err(e) = state.clear_totp_secret() {
         return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
     }
-    audit(&state, Some(&headers), "", "security.totp.disable", "admin", "");
+    audit(&state, Some(&headers), &ip, "security.totp.disable", "admin", "");
     Json(json!({ "ok": true, "enabled": false })).into_response()
 }
 
@@ -1632,7 +1676,7 @@ pub async fn proxy_check(
             }
             Err(err) => {
                 exit.elapsed_ms = started.elapsed().as_millis() as u64;
-                exit.error = describe_proxy_check_error(&err);
+                exit.error = describe_proxy_check_error(err);
             }
         }
     }
@@ -1670,14 +1714,14 @@ fn parse_echo_ip(source: &str, body: &str) -> Option<String> {
         .map(|ip| ip.to_string())
 }
 
-fn describe_proxy_check_error(err: &reqwest::Error) -> String {
+fn describe_proxy_check_error(err: reqwest::Error) -> String {
     if err.is_timeout() {
         return format!("连接超时（{} 秒）", PROXY_CHECK_TIMEOUT_SECS);
     }
     if err.is_connect() {
         return "无法连接代理或目标".into();
     }
-    format!("请求失败：{}", err)
+    format!("请求失败：{}", err.without_url())
 }
 
 pub async fn get_settings(State(state): State<AppState>, headers: HeaderMap) -> Response {
@@ -1899,6 +1943,7 @@ pub async fn save_settings(
         return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
     }
     state.set_settings(body.clone());
+    state.cache.purge();
     audit(
         &state,
         Some(&headers),
@@ -2378,6 +2423,7 @@ pub async fn export_config_handler(
                 "drain": b.drain,
                 "timeoutMs": b.timeout_ms,
                 "tags": b.tags,
+                "adapter": b.adapter_kind.as_str(),
             });
             if include_secrets && !b.token.is_empty() {
                 obj["token"] = json!(b.token);
@@ -2494,6 +2540,13 @@ pub async fn import_config_handler(
                 .chars()
                 .take(200)
                 .collect();
+            let adapter = o
+                .get("adapter")
+                .and_then(|v| v.as_str())
+                .and_then(BackendAdapterKind::parse)
+                .unwrap_or(BackendAdapterKind::Subconverter)
+                .as_str()
+                .to_string();
             list.push(ConfigImportBackend {
                 name,
                 url,
@@ -2503,6 +2556,7 @@ pub async fn import_config_handler(
                 drain,
                 timeout_ms,
                 tags,
+                adapter,
             });
         }
         Some(list)
@@ -2532,9 +2586,55 @@ pub async fn import_config_handler(
                 settings.sub_id_rate_limit_max = settings.sub_id_rate_limit_max.clamp(1, 100_000);
                 settings.sub_id_rate_limit_window_sec =
                     settings.sub_id_rate_limit_window_sec.clamp(1, 3600);
+                settings.short_link_default_ttl_days = settings
+                    .short_link_default_ttl_days
+                    .clamp(1, SHORT_LINK_MAX_TTL_DAYS);
+                settings.short_link_create_per_minute =
+                    settings.short_link_create_per_minute.clamp(1, 1_000);
                 settings.agg_default_refresh_minutes = settings
                     .agg_default_refresh_minutes
                     .clamp(MIN_AGG_REFRESH_MINUTES, MAX_AGG_REFRESH_MINUTES);
+                match normalize_public_base_url(&settings.short_link_public_base_url) {
+                    Ok(url) => settings.short_link_public_base_url = url,
+                    Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+                }
+                match normalize_public_base_url(&settings.node_mask_public_base_url) {
+                    Ok(url) => settings.node_mask_public_base_url = url,
+                    Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+                }
+                match normalize_public_base_url(&settings.public_base_url) {
+                    Ok(url) => settings.public_base_url = url,
+                    Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+                }
+                settings.builtin_fetch_mode =
+                    match crate::builtin_rules::normalize_fetch_mode(&settings.builtin_fetch_mode) {
+                        Ok(mode) => mode,
+                        Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+                    };
+                settings.region_policy_conflict =
+                    match settings.region_policy_conflict.trim().to_ascii_lowercase().as_str() {
+                        "geo_first" => "geo_first".into(),
+                        "name_first" | "" => "name_first".into(),
+                        _ => {
+                            return err_response(
+                                StatusCode::BAD_REQUEST,
+                                "地区识别冲突策略无效（支持 name_first / geo_first）",
+                            );
+                        }
+                    };
+                settings.region_priority = match crate::regions::normalize_priority_codes(
+                    std::mem::take(&mut settings.region_priority),
+                ) {
+                    Ok(codes) => codes,
+                    Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+                };
+                settings.rule_postprocess =
+                    match crate::region_policy::normalize_rule_postprocess(std::mem::take(
+                        &mut settings.rule_postprocess,
+                    )) {
+                        Ok(profile) => profile,
+                        Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+                    };
                 settings.version_provider = sanitize_version_provider(&settings.version_provider);
                 settings.brand_name = sanitize_brand_name(&settings.brand_name);
                 settings.default_subscription_name =

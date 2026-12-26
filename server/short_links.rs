@@ -283,6 +283,13 @@ pub fn normalize_admin_short_link_target(raw: &str) -> Result<String, String> {
         let mut clean_pairs = Vec::new();
         for (key, value) in url::form_urlencoded::parse(query.as_bytes()) {
             let lower = key.to_ascii_lowercase();
+            if lower == "config" {
+                let sanitized = crate::aggregation::sanitize_rule_config_url(Some(&value))?;
+                if !sanitized.is_empty() {
+                    clean_pairs.push((lower, sanitized));
+                }
+                continue;
+            }
             if lower != "target" && lower != "format" {
                 return Err(format!("转换链接包含不支持的参数：{key}"));
             }

@@ -1172,9 +1172,13 @@ fn parse_image_ref(image: &str) -> (String, String, String) {
         }
         _ => ("docker.io".to_string(), cleaned.to_string()),
     };
-    let (repo_part, tag) = match rest.rsplit_once(':') {
-        Some((repo, tag)) if !tag.contains('/') => (repo.to_string(), tag.to_string()),
-        _ => (rest.to_string(), "latest".to_string()),
+    let (repo_part, tag) = if let Some((repo, digest)) = rest.split_once('@') {
+        (repo.to_string(), digest.to_string())
+    } else {
+        match rest.rsplit_once(':') {
+            Some((repo, tag)) if !tag.contains('/') => (repo.to_string(), tag.to_string()),
+            _ => (rest.to_string(), "latest".to_string()),
+        }
     };
     let repo = if registry == "docker.io" && !repo_part.contains('/') {
         format!("library/{repo_part}")
@@ -1223,6 +1227,11 @@ async fn resolve_registry_digest(http: &reqwest::Client, image: &str) -> Result<
         registry.clone()
     };
     let manifest_url = format!("https://{host}/v2/{repo}/manifests/{tag}");
+    crate::net_guard::parse_and_validate_url(
+        &manifest_url,
+        crate::net_guard::OutboundPolicy::PublicOnly,
+    )
+    .map_err(|err| format!("镜像仓库地址受限：{}", err.message()))?;
     let accept = "application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json";
     let mut token: Option<String> = None;
     if registry == "docker.io" {
@@ -1272,12 +1281,18 @@ async fn resolve_registry_digest(http: &reqwest::Client, image: &str) -> Result<
             let service = service.unwrap_or_default();
             let scope = scope.unwrap_or_else(|| format!("repository:{repo}:pull"));
             let pairs = [("service", service.as_str()), ("scope", scope.as_str())];
+            let realm_valid = crate::net_guard::parse_and_validate_url(
+                &realm,
+                crate::net_guard::OutboundPolicy::PublicOnly,
+            )
+            .is_ok_and(|u| u.scheme() == "https");
             let token_url = format!("{realm}?{}", qs(&pairs));
-            if let Ok(token_res) = http
-                .get(&token_url)
-                .timeout(Duration::from_secs(10))
-                .send()
-                .await
+            if realm_valid
+                && let Ok(token_res) = http
+                    .get(&token_url)
+                    .timeout(Duration::from_secs(10))
+                    .send()
+                    .await
                 && token_res.status().is_success()
             {
                 let payload: Value = token_res.json().await.unwrap_or(Value::Null);
@@ -1343,6 +1358,17 @@ fn normalize_docker_endpoint(raw: &str) -> Result<String, String> {
         parse_npipe_path(value)?;
         return Ok(value.to_string());
     }
+    let check_not_metadata = |parsed: &url::Url| -> Result<(), String> {
+        if let Err(crate::net_guard::OutboundError::BlockedMetadata) =
+            crate::net_guard::validate_url_syntax(
+                parsed,
+                crate::net_guard::OutboundPolicy::AllowPrivate,
+            )
+        {
+            return Err("Docker 连接地址不能指向云元数据服务".into());
+        }
+        Ok(())
+    };
     if let Some(rest) = value.strip_prefix("tcp://") {
         if rest.is_empty() {
             return Err("tcp:// 地址缺少主机端口，例如 tcp://127.0.0.1:2375".into());
@@ -1353,6 +1379,7 @@ fn normalize_docker_endpoint(raw: &str) -> Result<String, String> {
         if parsed.host_str().is_none() {
             return Err("Docker 连接地址缺少主机名".into());
         }
+        check_not_metadata(&parsed)?;
         return Ok(candidate.trim_end_matches('/').to_string());
     }
     if !value.contains("://") {
@@ -1362,6 +1389,7 @@ fn normalize_docker_endpoint(raw: &str) -> Result<String, String> {
         if parsed.host_str().is_none() {
             return Err("Docker 连接地址缺少主机名".into());
         }
+        check_not_metadata(&parsed)?;
         return Ok(candidate.trim_end_matches('/').to_string());
     }
     let parsed = url::Url::parse(value)
@@ -1369,6 +1397,7 @@ fn normalize_docker_endpoint(raw: &str) -> Result<String, String> {
     if !matches!(parsed.scheme(), "http" | "https") {
         return Err("Docker 连接地址仅支持 unix://、npipe://、tcp://、http:// 或 https://".into());
     }
+    check_not_metadata(&parsed)?;
     Ok(value.trim_end_matches('/').to_string())
 }
 
@@ -1505,7 +1534,11 @@ impl DockerClient {
                         err.without_url()
                     )
                 } else {
-                    format!("无法连接 Docker API（{base}）：{}", err.without_url())
+                    let safe_base = crate::net_proxy::redact_proxy_credentials(&base);
+                    format!(
+                        "无法连接 Docker API（{safe_base}）：{}",
+                        err.without_url()
+                    )
                 }
             })?
             .json()
@@ -1627,10 +1660,16 @@ impl DockerClient {
                 format!("{registry}/{repo}")
             }
         };
-        let url = self.url(&format!(
-            "/images/create?{}",
-            qs(&[("fromImage", &full_repo), ("tag", &tag)])
-        ));
+        let (from_image, tag_param) = if tag.starts_with("sha256:") {
+            (format!("{full_repo}@{tag}"), "")
+        } else {
+            (full_repo, tag.as_str())
+        };
+        let mut params = vec![("fromImage", from_image.as_str())];
+        if !tag_param.is_empty() {
+            params.push(("tag", tag_param));
+        }
+        let url = self.url(&format!("/images/create?{}", qs(&params)));
         reporter.info(format!("开始拉取镜像：{image}"));
         let mut response = self
             .http

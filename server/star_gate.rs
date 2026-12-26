@@ -397,6 +397,8 @@ pub fn owner_matches(login: &str, owner: &str) -> bool {
 fn is_valid_github_name(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 100
+        && value != "."
+        && value != ".."
         && value
             .chars()
             .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.'))

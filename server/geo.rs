@@ -83,7 +83,7 @@ impl GeoProvider {
 struct LocalGeoDb {
     path: String,
     modified: Option<SystemTime>,
-    reader: maxminddb::Reader<maxminddb::Mmap>,
+    reader: maxminddb::Reader<Vec<u8>>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -156,9 +156,7 @@ pub fn validate_local_db_path(path: &str) -> Result<(), String> {
     if !meta.is_file() {
         return Err("本地 IP 数据库路径必须指向文件".into());
     }
-    // SAFETY: the configured database is a local admin-managed file; it should be
-    // replaced atomically (rename) rather than modified in place while the service runs.
-    unsafe { maxminddb::Reader::open_mmap(trimmed) }
+    maxminddb::Reader::open_readfile(trimmed)
         .map_err(|e| format!("无法读取本地 IP 数据库：{e}"))?;
     Ok(())
 }
@@ -218,8 +216,7 @@ impl IpGeoResolver {
             None => true,
         };
         if reload {
-            // SAFETY: see validate_local_db_path; readers are reloaded when metadata changes.
-            let reader = unsafe { maxminddb::Reader::open_mmap(trimmed) }.ok()?;
+            let reader = maxminddb::Reader::open_readfile(trimmed).ok()?;
             *guard = Some(LocalGeoDb {
                 path: trimmed.to_string(),
                 modified,

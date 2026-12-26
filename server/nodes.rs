@@ -566,17 +566,30 @@ fn parse_ssr_uri(line: &str, index: usize) -> Result<ParsedNode, String> {
     let text = String::from_utf8_lossy(&decoded);
     let (main, query) = match text.split_once("/?") {
         Some((left, right)) => (left.trim(), Some(right)),
-        None => (text.trim(), None),
+        None => match text.split_once('?') {
+            Some((left, right)) => (left.trim(), Some(right)),
+            None => (text.trim(), None),
+        },
     };
-    let parts: Vec<&str> = main.splitn(6, ':').collect();
-    if parts.len() < 6 {
+    let (server, rest_parts): (String, Vec<&str>) = if let Some(after_bracket) = main.strip_prefix('[') {
+        let Some((host, tail)) = after_bracket.split_once("]:") else {
+            return Err("ssr 节点格式无效".into());
+        };
+        (host.trim().to_string(), tail.splitn(5, ':').collect())
+    } else {
+        let parts: Vec<&str> = main.splitn(6, ':').collect();
+        if parts.len() < 6 {
+            return Err("ssr 节点格式无效".into());
+        }
+        (parts[0].trim().to_string(), parts[1..].to_vec())
+    };
+    if rest_parts.len() < 5 {
         return Err("ssr 节点格式无效".into());
     }
-    let server = parts[0].trim_matches(['[', ']']).trim().to_string();
     if server.is_empty() {
         return Err("ssr 节点缺少服务器地址".into());
     }
-    let port = parse_port_str(parts[1]);
+    let port = parse_port_str(rest_parts[0]);
     let remarks = query.and_then(|query| {
         query.split('&').find_map(|pair| {
             let (key, value) = pair.split_once('=')?;
@@ -596,9 +609,9 @@ fn parse_ssr_uri(line: &str, index: usize) -> Result<ParsedNode, String> {
     });
     let detail = json!({
         "uri": line,
-        "protocol": parts[2],
-        "method": parts[3],
-        "obfs": parts[4],
+        "protocol": rest_parts[1],
+        "method": rest_parts[2],
+        "obfs": rest_parts[3],
         "server": server,
         "port": port,
     });

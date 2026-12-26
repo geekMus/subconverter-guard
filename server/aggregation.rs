@@ -257,7 +257,9 @@ type InflightSender = tokio::sync::broadcast::Sender<Result<AggSourceRow, String
 
 static PROFILE_CACHE: OnceLock<Mutex<ProfileCacheState>> = OnceLock::new();
 static SOURCE_NODES_CACHE: OnceLock<Mutex<SourceNodesCacheState>> = OnceLock::new();
-static INFLIGHT_REFRESHES: OnceLock<Mutex<HashMap<(u64, i64), InflightSender>>> = OnceLock::new();
+type InflightKey = (u64, i64, i64);
+type InflightMap = HashMap<InflightKey, InflightSender>;
+static INFLIGHT_REFRESHES: OnceLock<Mutex<InflightMap>> = OnceLock::new();
 static AGG_MUTATION_GEN: AtomicU64 = AtomicU64::new(1);
 
 fn profile_cache() -> &'static Mutex<ProfileCacheState> {
@@ -268,12 +270,12 @@ fn source_nodes_cache() -> &'static Mutex<SourceNodesCacheState> {
     SOURCE_NODES_CACHE.get_or_init(|| Mutex::new(SourceNodesCacheState::default()))
 }
 
-fn inflight_refreshes() -> &'static Mutex<HashMap<(u64, i64), InflightSender>> {
+fn inflight_refreshes() -> &'static Mutex<InflightMap> {
     INFLIGHT_REFRESHES.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 struct InflightGuard {
-    key: (u64, i64),
+    key: InflightKey,
     sender: Option<InflightSender>,
 }
 
@@ -571,10 +573,18 @@ pub fn sanitize_rule_config_url(raw: Option<&str>) -> Result<String, String> {
         }
         return Ok(trimmed.to_string());
     }
-    if trimmed.starts_with("/__sg/rules/") || trimmed.starts_with("/rules/") {
-        return Ok(trimmed.to_string());
+    if trimmed.starts_with(crate::builtin_rules::BUILTIN_RULE_ROUTE_PREFIX) {
+        if trimmed.contains("..") || trimmed.contains('?') || trimmed.contains('#') {
+            return Err("规则链接格式不正确".into());
+        }
+        let valid_builtin = crate::builtin_rules::rule_from_route_path(trimmed).is_some();
+        let valid_dynamic = crate::rule_center::dynamic_rule_id_from_route_path(trimmed).is_some();
+        if valid_builtin || valid_dynamic {
+            return Ok(trimmed.to_string());
+        }
+        return Err("规则链接格式不正确".into());
     }
-    Err("规则链接需以 http://、https:// 或 /__sg/rules/ 开头".into())
+    Err("请选择有效的分流规则，或输入 http:// / https:// 规则地址".into())
 }
 
 fn normalize_node_sort(raw: &str) -> &'static str {
@@ -1191,7 +1201,7 @@ async fn fetch_source_remote(
     let body = response
         .bytes()
         .await
-        .map_err(|err| format!("读取订阅响应失败：{err}"))?;
+        .map_err(|err| format!("读取订阅响应失败：{}", err.without_url()))?;
     if body.len() > MAX_SOURCE_BODY_BYTES {
         return Err("订阅内容过大（超过 8 MB）".into());
     }
@@ -1234,7 +1244,7 @@ async fn refresh_source_inner(
     state: &AppState,
     source: &AggSourceRow,
 ) -> Result<AggSourceRow, String> {
-    let key = (state.db.instance_id(), source.id);
+    let key = (state.db.instance_id(), source.id, source.updated_at);
     let mut rx = None;
     let tx = {
         let mut map = inflight_refreshes()
@@ -1261,6 +1271,7 @@ async fn refresh_source_inner(
         key,
         sender: tx.clone(),
     };
+    let expected_updated_at = source.updated_at;
     let now = now_ms();
     let result = match fetch_source_remote(source, &state.outbound).await {
         Ok(mut fetched) => {
@@ -1268,6 +1279,11 @@ async fn refresh_source_inner(
             state
                 .db
                 .with_conn(|conn| {
+                    if let Some(current) = get_source_conn(conn, source.id)?
+                        && current.updated_at != expected_updated_at
+                    {
+                        return Ok(current);
+                    }
                     save_source_success_conn(
                         conn,
                         source.id,
@@ -1281,7 +1297,14 @@ async fn refresh_source_inner(
         }
         Err(error) => state
             .db
-            .with_conn(|conn| save_source_error_conn(conn, source.id, now, &error))
+            .with_conn(|conn| {
+                if let Some(current) = get_source_conn(conn, source.id)?
+                    && current.updated_at != expected_updated_at
+                {
+                    return Ok(current);
+                }
+                save_source_error_conn(conn, source.id, now, &error)
+            })
             .map_err(|err| format!("保存订阅状态失败：{err}")),
     };
     if let Some(sender) = guard.sender.take() {
@@ -4650,22 +4673,18 @@ pub fn serve_profile_by_token_logged(
     else {
         return Ok(None);
     };
-    let skip_internal_subconverter =
-        via == "direct" && user_agent.to_ascii_lowercase().contains("subconverter");
-    if !skip_internal_subconverter {
-        let log = AggAccessLogInput {
-            client_ip,
-            user_agent,
-            format: format.as_str(),
-            via,
-            short_code,
-            rule_url,
-            node_count: prepared.output.node_count,
-            status: 200,
-            ts: now,
-        };
-        record_profile_access_by_id(db, prepared.profile_id, log)?;
-    }
+    let log = AggAccessLogInput {
+        client_ip,
+        user_agent,
+        format: format.as_str(),
+        via,
+        short_code,
+        rule_url,
+        node_count: prepared.output.node_count,
+        status: 200,
+        ts: now,
+    };
+    record_profile_access_by_id(db, prepared.profile_id, log)?;
     Ok(Some(prepared.output))
 }
 

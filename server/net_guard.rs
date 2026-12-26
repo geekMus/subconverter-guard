@@ -259,6 +259,13 @@ pub fn validate_forward_targets(
 ) -> Result<(), OutboundError> {
     for raw in sub_urls {
         let trimmed = raw.trim();
+        let trimmed = if let Some(rest) = trimmed.strip_prefix("tag:")
+            && let Some((_, inner)) = rest.split_once(',')
+        {
+            inner.trim()
+        } else {
+            trimmed
+        };
         if trimmed.is_empty()
             || is_direct_link_scheme(trimmed)
             || trimmed.to_ascii_lowercase().starts_with("data:")
@@ -358,6 +365,7 @@ fn build_outbound_proxy_client(
     };
     let builder = Client::builder()
         .redirect(redirect_policy(policy))
+        .dns_resolver(Arc::new(SafeResolver { policy }))
         .pool_max_idle_per_host(8);
     let client = crate::net_proxy::apply_proxy(builder, Some(proxy))
         .build()

@@ -1394,76 +1394,115 @@ fn drop_direct_only_groups(doc: &mut Value, enabled: bool) -> bool {
     let Some(root) = doc.as_mapping_mut() else {
         return false;
     };
-    let key = "proxy-groups";
-    let Some(groups) = root.get(key).and_then(Value::as_sequence) else {
+    let key = if root.contains_key("proxy-groups") {
+        "proxy-groups"
+    } else if root.contains_key("Proxy Group") {
+        "Proxy Group"
+    } else {
         return false;
     };
-    let mut removed = HashSet::new();
-    for group in groups {
-        let Some(map) = group.as_mapping() else {
-            continue;
-        };
-        let Some(name) = map.get("name").and_then(Value::as_str) else {
-            continue;
-        };
-        let members: Vec<&str> = map
-            .get("proxies")
-            .and_then(Value::as_sequence)
-            .map(|seq| {
-                seq.iter()
-                    .filter_map(Value::as_str)
-                    .filter(|member| !member.eq_ignore_ascii_case(name))
-                    .collect()
-            })
-            .unwrap_or_default();
-        if members.is_empty() {
-            continue;
-        }
-        if members.iter().all(|member| member.eq_ignore_ascii_case("DIRECT")) {
-            removed.insert(name.to_string());
-        }
-    }
-    if removed.is_empty() {
-        return false;
-    }
-    let Some(group_list) = root.get_mut(key).and_then(Value::as_sequence_mut) else {
-        return false;
-    };
-    let mut next = Vec::with_capacity(group_list.len());
-    for group in group_list.drain(..) {
-        let Some(mut map) = group.as_mapping().cloned() else {
-            next.push(group);
-            continue;
-        };
-        let Some(name) = map.get("name").and_then(Value::as_str).map(str::to_string) else {
-            next.push(Value::Mapping(map));
-            continue;
-        };
-        if removed.contains(&name) {
-            continue;
-        }
-        if let Some(members) = map.get_mut("proxies").and_then(Value::as_sequence_mut) {
-            for member in members.iter_mut() {
-                if let Some(text) = member.as_str()
-                    && removed.contains(text)
-                {
-                    *member = Value::String("DIRECT".into());
-                }
+    let mut all_removed: HashSet<String> = HashSet::new();
+    while let Some(groups) = root.get(key).and_then(Value::as_sequence) {
+        let mut removed = HashSet::new();
+        for group in groups {
+            let Some(map) = group.as_mapping() else {
+                continue;
+            };
+            let Some(name) = map.get("name").and_then(Value::as_str) else {
+                continue;
+            };
+            let members: Vec<&str> = map
+                .get("proxies")
+                .and_then(Value::as_sequence)
+                .map(|seq| {
+                    seq.iter()
+                        .filter_map(Value::as_str)
+                        .filter(|member| !member.eq_ignore_ascii_case(name))
+                        .collect()
+                })
+                .unwrap_or_default();
+            if members.is_empty() {
+                continue;
+            }
+            if members
+                .iter()
+                .all(|member| member.eq_ignore_ascii_case("DIRECT"))
+            {
+                removed.insert(name.to_string());
             }
         }
-        next.push(Value::Mapping(map));
+        if removed.is_empty() {
+            break;
+        }
+        all_removed.extend(removed.iter().cloned());
+        let Some(group_list) = root.get_mut(key).and_then(Value::as_sequence_mut) else {
+            break;
+        };
+        let mut next = Vec::with_capacity(group_list.len());
+        for group in group_list.drain(..) {
+            let Some(mut map) = group.as_mapping().cloned() else {
+                next.push(group);
+                continue;
+            };
+            let Some(name) = map.get("name").and_then(Value::as_str).map(str::to_string) else {
+                next.push(Value::Mapping(map));
+                continue;
+            };
+            if removed.contains(&name) {
+                continue;
+            }
+            if let Some(members) = map.get_mut("proxies").and_then(Value::as_sequence_mut) {
+                let mut seen_direct = false;
+                let mut deduped = Vec::with_capacity(members.len());
+                for mut member in members.drain(..) {
+                    if let Some(text) = member.as_str()
+                        && removed.contains(text)
+                    {
+                        member = Value::String("DIRECT".into());
+                    }
+                    if member
+                        .as_str()
+                        .is_some_and(|text| text.eq_ignore_ascii_case("DIRECT"))
+                    {
+                        if seen_direct {
+                            continue;
+                        }
+                        seen_direct = true;
+                    }
+                    deduped.push(member);
+                }
+                *members = deduped;
+            }
+            next.push(Value::Mapping(map));
+        }
+        root.insert(Value::String(key.into()), Value::Sequence(next));
     }
-    root.insert(Value::String(key.into()), Value::Sequence(next));
+    if all_removed.is_empty() {
+        return false;
+    }
     if let Some(rules) = root.get_mut("rules").and_then(Value::as_sequence_mut) {
         for rule in rules.iter_mut() {
             let Some(text) = rule.as_str() else {
                 continue;
             };
-            let Some((head, target)) = text.rsplit_once(',') else {
+            let parts: Vec<&str> = text.split(',').collect();
+            if parts.len() < 2 {
                 continue;
-            };
-            if removed.contains(target.trim()) {
-                *rule = Value::String(format!("{},DIRECT", head.trim_end()));
+            }
+            let rewritten: Vec<String> = parts
+                .iter()
+                .map(|part| {
+                    let value = part.trim();
+                    if all_removed.contains(value) {
+                        "DIRECT".to_string()
+                    } else {
+                        value.to_string()
+                    }
+                })
+                .collect();
+            let joined = rewritten.join(",");
+            if joined != text {
+                *rule = Value::String(joined);
             }
         }
     }
@@ -2857,5 +2896,43 @@ rules:
         let mut bad = defaults.clone();
         bad.extra_rules = vec!["INVALID_RULE".into()];
         assert!(normalize_rule_postprocess(bad).is_err());
+    }
+
+    #[test]
+    fn drop_direct_only_groups_rewrites_rules_with_trailing_options() {
+        let mut doc: Value = serde_yaml::from_str(
+            r#"
+proxies:
+  - { name: HK-01, type: ss, server: 1.1.1.1, port: 443 }
+proxy-groups:
+  - name: Main
+    type: select
+    proxies: [DirectOnly, NestedDirect, DIRECT, HK-01]
+  - name: DirectOnly
+    type: select
+    proxies: [DIRECT]
+  - name: NestedDirect
+    type: select
+    proxies: [DirectOnly]
+rules:
+  - IP-CIDR,127.0.0.0/8,DirectOnly,no-resolve
+  - GEOIP,LAN,NestedDirect,no-resolve
+  - MATCH,Main
+"#,
+        )
+        .unwrap();
+        assert!(drop_direct_only_groups(&mut doc, true));
+        let rendered = serde_yaml::to_string(&doc).unwrap();
+        assert!(!rendered.contains("DirectOnly"), "{rendered}");
+        assert!(!rendered.contains("NestedDirect"), "{rendered}");
+        assert!(rendered.contains("IP-CIDR,127.0.0.0/8,DIRECT,no-resolve"), "{rendered}");
+        assert!(rendered.contains("GEOIP,LAN,DIRECT,no-resolve"), "{rendered}");
+        let main_members: Vec<&str> = doc["proxy-groups"][0]["proxies"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert_eq!(main_members, vec!["DIRECT", "HK-01"]);
     }
 }

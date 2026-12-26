@@ -30,7 +30,7 @@ pub fn encrypt_token(plain: &str, secret: Option<&str>) -> String {
         return String::new();
     }
     let Some(secret) = secret.filter(|s| !s.is_empty()) else {
-        return plain.to_string();
+        return crate::secure_store::encrypt_current(plain);
     };
     let cipher = Aes256Gcm::new_from_slice(&derive_key(secret)).expect("32-byte key");
     let mut nonce_bytes = [0u8; 12];
@@ -53,25 +53,29 @@ pub fn decrypt_token(stored: &str, secret: Option<&str>) -> String {
     if !stored.starts_with(ENC_PREFIX) {
         return stored.to_string();
     }
-    let Some(secret) = secret.filter(|s| !s.is_empty()) else {
-        return String::new();
-    };
-    let rest = &stored[ENC_PREFIX.len()..];
-    let Some((nonce_hex, ct_hex)) = rest.split_once(':') else {
-        return String::new();
-    };
-    let (Ok(nonce_bytes), Ok(ct)) = (hex::decode(nonce_hex), hex::decode(ct_hex)) else {
-        return String::new();
-    };
-    if nonce_bytes.len() != 12 {
-        return String::new();
+    if let Some(secret) = secret.filter(|s| !s.is_empty()) {
+        let rest = &stored[ENC_PREFIX.len()..];
+        if let Some((nonce_hex, ct_hex)) = rest.split_once(':')
+            && let (Ok(nonce_bytes), Ok(ct)) = (hex::decode(nonce_hex), hex::decode(ct_hex))
+            && nonce_bytes.len() == 12
+        {
+            let cipher = Aes256Gcm::new_from_slice(&derive_key(secret)).expect("32-byte key");
+            if let Ok(bytes) = cipher.decrypt(
+                &Nonce::try_from(nonce_bytes.as_slice())
+                    .expect("AES-GCM nonce must be 12 bytes"),
+                ct.as_slice(),
+            ) && let Ok(plain) = String::from_utf8(bytes)
+            {
+                return plain;
+            }
+        }
     }
-    let cipher = Aes256Gcm::new_from_slice(&derive_key(secret)).expect("32-byte key");
-    cipher
-        .decrypt(&Nonce::try_from(nonce_bytes.as_slice()).expect("AES-GCM nonce must be 12 bytes"), ct.as_slice())
-        .ok()
-        .and_then(|bytes| String::from_utf8(bytes).ok())
-        .unwrap_or_default()
+    let fallback = crate::secure_store::decrypt_current(stored);
+    if fallback != stored {
+        fallback
+    } else {
+        String::new()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -662,7 +666,25 @@ impl BackendPool {
         })
     }
 
-    pub fn mark_failover_out(&self, backend_id: i64) {
+fn sanitize_alert_error(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return "未知错误".to_string();
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.contains("http://")
+        || lower.contains("https://")
+        || lower.contains("/__sg/")
+        || lower.contains("127.0.0.1")
+        || lower.contains("localhost")
+        || lower.contains("host.docker.internal")
+    {
+        return "请求失败（详情请查看后台日志）".to_string();
+    }
+    trimmed.chars().take(180).collect()
+}
+
+pub fn mark_failover_out(&self, backend_id: i64) {
         if let Ok(mut inner) = self.inner.lock()
             && let Some(rt) = inner.runtime.get_mut(&backend_id) {
                 rt.failovers_out += 1;
@@ -697,7 +719,7 @@ impl BackendPool {
                     key: format!("backend-up-{}", b.id),
                     level: "info".into(),
                     title: "转换后端已恢复".into(),
-                    message: format!("后端 {} ({}) 已恢复正常并重新加入调度", b.name, b.url),
+                    message: format!("后端 {} (#{}) 已恢复正常并重新加入调度", b.name, b.id),
                 });
             }
         }
@@ -731,7 +753,7 @@ impl BackendPool {
                     key: format!("backend-up-{}", b.id),
                     level: "info".into(),
                     title: "转换后端已恢复".into(),
-                    message: format!("后端 {} ({}) 已恢复响应", b.name, b.url),
+                    message: format!("后端 {} (#{}) 已恢复响应", b.name, b.id),
                 });
             }
         }
@@ -786,8 +808,12 @@ impl BackendPool {
                     level: "error".into(),
                     title: "转换后端已自动暂停".into(),
                     message: format!(
-                        "后端 {} ({}) 连续失败 {} 次，已暂停分配请求 {} 秒：{}",
-                        b.name, b.url, rt.consecutive_failures, routing.cooldown_sec, error
+                        "后端 {} (#{}) 连续失败 {} 次，已暂停分配请求 {} 秒：{}",
+                        b.name,
+                        b.id,
+                        rt.consecutive_failures,
+                        routing.cooldown_sec,
+                        Self::sanitize_alert_error(error)
                     ),
                 });
             }
@@ -832,7 +858,7 @@ impl BackendPool {
                             } else {
                                 "转换后端连接检测恢复".into()
                             },
-                            message: format!("后端 {} ({}) 连接检测恢复正常并重新加入调度", b.name, b.url),
+                            message: format!("后端 {} (#{}) 连接检测恢复正常并重新加入调度", b.name, b.id),
                         });
                     }
                 }
@@ -866,7 +892,12 @@ impl BackendPool {
                                 key: format!("backend-probe-down-{}", b.id),
                                 level: "warn".into(),
                                 title: "转换后端连接检测失败".into(),
-                                message: format!("后端 {} ({}) 连接检测失败：{}", b.name, b.url, err),
+                                message: format!(
+                                    "后端 {} (#{}) 连接检测失败：{}",
+                                    b.name,
+                                    b.id,
+                                    Self::sanitize_alert_error(&err)
+                                ),
                             });
                         }
                 }

@@ -11,6 +11,7 @@ use crate::region_policy::RulePostprocessProfile;
 use crate::regions;
 
 pub const RULE_ROUTE_PREFIX: &str = "/__sg/rules/";
+#[cfg(test)]
 pub const RULE_CANONICAL_ORIGIN: &str = "https://rules.subgate.invalid";
 pub const DEFAULT_RULE_GROUP: &str = "内置规则";
 /// 项目自带的预设规则 id；它只是规则库中的一条普通已发布规则，可编辑、可删除，
@@ -253,6 +254,7 @@ pub fn dynamic_rule_route_path(id: &str) -> String {
     format!("{RULE_ROUTE_PREFIX}{}.ini", id.trim())
 }
 
+#[cfg(test)]
 pub fn dynamic_rule_canonical_url(id: &str) -> String {
     format!("{RULE_CANONICAL_ORIGIN}{}", dynamic_rule_route_path(id))
 }
@@ -289,7 +291,7 @@ pub fn dynamic_rule_fetch_url(
     if !public_base.is_empty() {
         return format!("{public_base}{route}");
     }
-    dynamic_rule_canonical_url(id)
+    dynamic_rule_route_path(id)
 }
 
 fn route_path_of_config_url(raw: &str) -> Option<String> {
@@ -409,7 +411,7 @@ pub fn restore_preset_rule(settings: &mut RuntimeSettings) -> Result<DynamicRule
             crate::models::RemoteConfigItem {
                 group: DEFAULT_RULE_GROUP.to_string(),
                 label: rule.name.clone(),
-                url: dynamic_rule_canonical_url(DEFAULT_RULE_ID),
+                url: dynamic_rule_route_path(DEFAULT_RULE_ID),
                 tags: Vec::new(),
                 is_default: false,
                 builtin_id: None,
@@ -592,6 +594,52 @@ pub fn parse_ini_content(content: &str) -> Result<RuleSpec, String> {
     Ok(spec)
 }
 
+fn serialize_group_raw(group: &RuleGroupSpec) -> String {
+    let name = group.name.trim();
+    let kind = group.kind.trim();
+    if name.is_empty() || kind.is_empty() {
+        return String::new();
+    }
+    if kind.eq_ignore_ascii_case("select") {
+        let mut parts = Vec::with_capacity(2 + group.members.len());
+        parts.push(name.to_string());
+        parts.push("select".to_string());
+        for member in &group.members {
+            let m = member.trim();
+            if !m.is_empty() {
+                parts.push(m.to_string());
+            }
+        }
+        return parts.join("`");
+    }
+    let pattern = group
+        .members
+        .first()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(".*");
+    let test_url = if group.test_url.trim().is_empty() {
+        "http://www.gstatic.com/generate_204"
+    } else {
+        group.test_url.trim()
+    };
+    let interval = group.interval.unwrap_or(300);
+    let timeout = group
+        .timeout
+        .filter(|v| *v > 0)
+        .map(|v| v.to_string())
+        .unwrap_or_default();
+    let tolerance = group.tolerance.map(|v| v.to_string()).unwrap_or_default();
+    let timing = if !tolerance.is_empty() {
+        format!("{interval},{timeout},{tolerance}")
+    } else if !timeout.is_empty() {
+        format!("{interval},{timeout}")
+    } else {
+        interval.to_string()
+    };
+    format!("{name}`{kind}`{pattern}`{test_url}`{timing}")
+}
+
 pub fn render_ini_from_spec(spec: &RuleSpec) -> String {
     let mut out = String::new();
     out.push_str("[custom]\n");
@@ -628,7 +676,11 @@ pub fn render_ini_from_spec(spec: &RuleSpec) -> String {
         out.push_str(&format!("clash_rule_base={base}\n"));
     }
     for group in &spec.groups {
-        let raw = group.raw.trim();
+        let raw = if group.raw.trim().is_empty() {
+            serialize_group_raw(group)
+        } else {
+            group.raw.trim().to_string()
+        };
         if !raw.is_empty() {
             out.push_str(&format!("custom_proxy_group={raw}\n"));
         }
@@ -756,6 +808,9 @@ pub fn normalize_rule_spec(mut spec: RuleSpec) -> Result<RuleSpec, String> {
             .map(|member| member.trim().to_string())
             .filter(|member| !member.is_empty())
             .collect();
+        if group.raw.is_empty() {
+            group.raw = serialize_group_raw(&group);
+        }
         let raw = group.raw.clone();
         if raw.chars().count() > MAX_RULE_GROUP_RAW_CHARS {
             return Err("策略组定义不能超过 2048 个字符".into());
@@ -3474,7 +3529,7 @@ fn sync_public_entry(
     rule: &DynamicRule,
     group: Option<&str>,
 ) -> Result<bool, String> {
-    let canonical_url = dynamic_rule_canonical_url(&rule.id);
+    let canonical_url = dynamic_rule_route_path(&rule.id);
     let mut found = false;
     for item in settings.remote_configs.iter_mut() {
         if item.dynamic_rule_id.as_deref() == Some(rule.id.as_str()) {
@@ -4549,8 +4604,43 @@ pub async fn list_public_inspect_sources_handler(State(state): State<AppState>) 
 
 pub async fn inspect_public_rule_handler(
     State(state): State<AppState>,
+    axum::extract::ConnectInfo(addr): axum::extract::ConnectInfo<std::net::SocketAddr>,
+    headers: HeaderMap,
     Json(body): Json<InspectRuleRequest>,
 ) -> Response {
+    // Rate-limit unauthenticated public rule inspections per IP (max 20/min).
+    {
+        static INSPECT_LIMITER: OnceLock<std::sync::Mutex<HashMap<String, (u64, u32)>>> =
+            OnceLock::new();
+        let key = {
+            let settings = state.get_settings();
+            let trusted = state.get_trusted_proxies();
+            crate::ip::resolve_client_ip_with_set(
+                &headers,
+                Some(addr.ip()),
+                settings.trust_proxy,
+                &trusted,
+            )
+        };
+        let now_min = now_ms_u64() / 60_000;
+        let map = INSPECT_LIMITER.get_or_init(|| std::sync::Mutex::new(HashMap::new()));
+        if let Ok(mut guard) = map.lock() {
+            if guard.len() > 2048 {
+                guard.retain(|_, (min, _)| *min == now_min);
+            }
+            let entry = guard.entry(key).or_insert((now_min, 0));
+            if entry.0 != now_min {
+                *entry = (now_min, 0);
+            }
+            entry.1 = entry.1.saturating_add(1);
+            if entry.1 > 20 {
+                return err_response(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "规则检验过于频繁，请稍后再试",
+                );
+            }
+        }
+    }
     if let Some(rule_id) = body
         .rule_id
         .as_deref()
@@ -5124,6 +5214,40 @@ custom_proxy_group=Proxy`select`.*
         );
         let duplicate = vec![rule.clone(), rule];
         assert!(normalize_dynamic_rules(duplicate).is_err());
+    }
+
+    #[test]
+    fn render_ini_synthesizes_group_raw_when_empty() {
+        let spec = normalize_rule_spec(RuleSpec {
+            entries: vec![],
+            groups: vec![
+                RuleGroupSpec {
+                    name: "MySelect".into(),
+                    kind: "select".into(),
+                    members: vec!["[]DIRECT".into(), ".*".into()],
+                    raw: String::new(),
+                    ..Default::default()
+                },
+                RuleGroupSpec {
+                    name: "Auto".into(),
+                    kind: "url-test".into(),
+                    members: vec![".*".into()],
+                    test_url: "http://www.gstatic.com/generate_204".into(),
+                    interval: Some(300),
+                    timeout: Some(5),
+                    tolerance: Some(0),
+                    raw: String::new(),
+                },
+            ],
+            options: RuleOptionsSpec::default(),
+        })
+        .unwrap();
+        let rendered = render_ini_from_spec(&spec);
+        assert!(rendered.contains("custom_proxy_group=MySelect`select`[]DIRECT`.*"), "{rendered}");
+        assert!(
+            rendered.contains("custom_proxy_group=Auto`url-test`.*`http://www.gstatic.com/generate_204`300,5,0"),
+            "{rendered}"
+        );
     }
 }
 

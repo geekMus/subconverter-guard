@@ -567,7 +567,10 @@ pub fn normalize_remote_configs(
             ));
         }
         let valid_url = url.starts_with(crate::builtin_rules::BUILTIN_RULE_ROUTE_PREFIX)
-            || url.starts_with("/rules/")
+            && (builtin_rule.is_some()
+                || dynamic_rule_id.is_some()
+                || crate::builtin_rules::rule_from_route_path(url).is_some()
+                || crate::rule_center::dynamic_rule_id_from_route_path(url).is_some())
             || url::Url::parse(url).is_ok_and(|parsed| {
                 matches!(parsed.scheme(), "http" | "https") && parsed.host_str().is_some()
             });
