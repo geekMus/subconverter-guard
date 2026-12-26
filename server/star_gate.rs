@@ -11,6 +11,7 @@
 //! - 受保护功能由 \`protectedFeatures\` 声明，默认为空，表示当前不限制任何既有功能。
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -33,6 +34,10 @@ pub const STAR_COOKIE: &str = "sg_star";
 pub const SESSION_TTL_MS: i64 = 365 * 24 * 60 * 60 * 1000;
 /// Star 状态复核间隔：每天一次；取消 Star 后功能重新受限。
 const STAR_RECHECK_MS: i64 = 24 * 60 * 60 * 1000;
+/// 后台复核失败后的退避间隔：15 分钟内不重复探测 GitHub。
+const RECHECK_BACKOFF_MS: i64 = 15 * 60 * 1000;
+/// 同时保留的活跃 Device Flow 上限，防止重复点击导致内存膨胀。
+const MAX_ACTIVE_FLOWS: usize = 16;
 /// 仓库 owner 缓存时间：10 分钟，避免每次状态刷新都请求 GitHub API。
 const OWNER_CACHE_TTL_MS: i64 = 10 * 60 * 1000;
 const HTTP_TIMEOUT_SECS: u64 = 15;
@@ -77,6 +82,8 @@ fn repo_from_url(raw: &str) -> Option<String> {
 pub struct StarGateSettings {
     /// 是否启用 Star 验证；关闭时不校验任何功能。
     pub enabled: bool,
+    /// 未通过 Star 验证时是否隐藏订阅地址明文（默认关闭，与落库加密和演示脱敏模式解耦）。
+    pub mask_subscription_urls: bool,
     /// 可选覆盖：GitHub OAuth App 的 Client ID。留空表示使用项目内置或环境变量。
     pub client_id: String,
     /// 可选覆盖：项目仓库 owner/repo。留空表示使用构建元数据里的项目仓库。
@@ -109,11 +116,13 @@ impl StarSessionView {
 #[serde(rename_all = "camelCase")]
 pub struct StarGateStatus {
     pub enabled: bool,
+    pub mask_subscription_urls: bool,
+    pub rechecking: bool,
     pub client_id: String,
-    /// settings / env / none
+    /// settings / env / builtin / none
     pub client_id_source: String,
     pub repo: String,
-    /// settings / env / none
+    /// settings / env / builtin / none
     pub repo_source: String,
     /// 仓库 owner（来自 GitHub API 缓存）；未知时为 null
     pub owner: Option<String>,
@@ -174,11 +183,22 @@ impl StoreInner {
     }
 }
 
-/// Star 验证状态：设备码与 owner 缓存留在内存，验证会话持久化到 SQLite（令牌加密存储）。
+/// Star 验证状态（实例级持久化绑定 + Cookie 索引）：
+/// 设备码与 owner 缓存留在内存，验证会话持久化到 SQLite（令牌加密存储）。
 #[derive(Clone)]
 pub struct StarGateStore {
     db: Arc<crate::db::GuardDatabase>,
     inner: Arc<Mutex<StoreInner>>,
+    rechecking: Arc<AtomicBool>,
+    next_recheck_after: Arc<AtomicI64>,
+}
+
+struct RecheckGuard(Arc<AtomicBool>);
+
+impl Drop for RecheckGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
 }
 
 impl StarGateStore {
@@ -186,8 +206,30 @@ impl StarGateStore {
         Self {
             db,
             inner: Arc::new(Mutex::new(StoreInner::default())),
+            rechecking: Arc::new(AtomicBool::new(false)),
+            next_recheck_after: Arc::new(AtomicI64::new(0)),
         }
     }
+
+    pub(crate) fn is_rechecking(&self) -> bool {
+        self.rechecking.load(Ordering::Acquire)
+    }
+
+    fn try_begin_recheck(&self) -> Option<RecheckGuard> {
+        self.rechecking
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .ok()
+            .map(|_| RecheckGuard(self.rechecking.clone()))
+    }
+
+    pub(crate) fn next_recheck_after(&self) -> i64 {
+        self.next_recheck_after.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn set_next_recheck_after(&self, ts: i64) {
+        self.next_recheck_after.store(ts, Ordering::Release);
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, StoreInner> {
         self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
@@ -196,8 +238,26 @@ impl StarGateStore {
         let id = random_hex();
         let mut inner = self.lock();
         inner.prune(now_ms());
+        while inner.flows.len() >= MAX_ACTIVE_FLOWS {
+            let Some(oldest_key) = inner
+                .flows
+                .iter()
+                .min_by_key(|(_, item)| item.expires_at)
+                .map(|(key, _)| key.clone())
+            else {
+                break;
+            };
+            inner.flows.remove(&oldest_key);
+        }
         inner.flows.insert(id.clone(), flow);
         id
+    }
+
+    fn update_flow_interval(&self, id: &str, interval: u64) {
+        let mut inner = self.lock();
+        if let Some(flow) = inner.flows.get_mut(id) {
+            flow.interval = interval;
+        }
     }
 
     fn flow(&self, id: &str) -> Option<Flow> {
@@ -286,12 +346,16 @@ impl StarGateStore {
         Some(record.github_token)
     }
 
+    /// 供内部只读 GitHub 查询（如 Release Notes）复用令牌以提升限额；不写日志、不返回前端。
+    pub(crate) fn active_github_token(&self) -> Option<String> {
+        let id = self
+            .stored_session_id()
+            .or_else(|| self.latest_session_id())?;
+        self.session_token(&id).filter(|token| !token.is_empty())
+    }
+
     fn update_session(&self, id: &str, view: StarSessionView) {
-        let Ok(Some(record)) = self.db.star_session(id) else {
-            return;
-        };
-        let encrypted = self.db.secure_store().encrypt(&record.github_token);
-        let _ = self.db.upsert_star_session(
+        let _ = self.db.update_star_session_status(
             id,
             &view.login,
             &view.avatar_url,
@@ -299,7 +363,6 @@ impl StarGateStore {
             view.owner_exempt,
             view.verified_at,
             view.expires_at,
-            &encrypted,
         );
     }
 
@@ -411,6 +474,7 @@ pub fn normalize_star_gate(raw: StarGateSettings) -> Result<StarGateSettings, St
     }
     Ok(StarGateSettings {
         enabled: raw.enabled,
+        mask_subscription_urls: raw.mask_subscription_urls,
         client_id: normalize_client_id(&raw.client_id)?,
         repo: normalize_repo(&raw.repo)?,
         protected_features: features,
@@ -505,14 +569,45 @@ fn current_session(state: &AppState, headers: &HeaderMap) -> Option<(String, Sta
     Some((token, view))
 }
 
-/// 当前管理会话是否可查看订阅地址明文。
-///
-/// Star 验证关闭时不隐藏任何地址；开启后要求会话已通过验证（作者豁免或已 Star）。
-pub(crate) fn session_satisfied(state: &AppState, headers: &HeaderMap) -> bool {
-    if !state.get_settings().star_gate.enabled {
-        return true;
-    }
+/// 当前实例是否已通过 GitHub Star 验证（作者豁免或已 Star）。
+pub(crate) fn is_verified(state: &AppState, headers: &HeaderMap) -> bool {
     current_session(state, headers).is_some_and(|(_, view)| view.satisfied())
+}
+
+/// 纯函数判定订阅地址是否可见（便于单元测试覆盖真值表）。
+pub(crate) fn compute_subscription_urls_visible(
+    privacy_mask_enabled: bool,
+    star_gate_enabled: bool,
+    mask_when_unverified: bool,
+    verified: bool,
+) -> bool {
+    if privacy_mask_enabled {
+        return false;
+    }
+    if star_gate_enabled && mask_when_unverified {
+        return verified;
+    }
+    true
+}
+
+/// 当前管理端响应是否允许返回订阅地址明文。
+///
+/// 优先级：演示/隐私脱敏模式 > Star 验证门禁（需同时开启 `enabled` 与 `maskSubscriptionUrls`）> 默认可见。
+pub(crate) fn subscription_urls_visible(state: &AppState, headers: &HeaderMap) -> bool {
+    let settings = state.get_settings();
+    let gate = &settings.star_gate;
+    let verified = if !settings.privacy_mask_enabled && gate.enabled && gate.mask_subscription_urls
+    {
+        is_verified(state, headers)
+    } else {
+        false
+    };
+    compute_subscription_urls_visible(
+        settings.privacy_mask_enabled,
+        gate.enabled,
+        gate.mask_subscription_urls,
+        verified,
+    )
 }
 
 fn attach_cookie(res: &mut Response, token: &str, headers: &HeaderMap, state: &AppState) {
@@ -602,12 +697,21 @@ async fn fetch_repo_owner(client: &Client, repo: &str) -> Result<String, String>
         .ok_or_else(|| "GitHub 仓库信息缺少 owner 字段".to_string())
 }
 
+fn map_github_http_error(status: u16, fallback: &str) -> GithubError {
+    match status {
+        // 仅 401 代表授权确实失效/被撤销；403/429 可能是 GitHub 限流或代理风控，不能直接清掉已验证会话。
+        401 => GithubError::Unauthorized,
+        403 | 429 => GithubError::Message("GitHub API 访问受限，请稍后重试".into()),
+        other => GithubError::Message(format!("{fallback}（HTTP {other}）")),
+    }
+}
+
 async fn fetch_user(client: &Client, token: &str) -> Result<(String, String), GithubError> {
     let (status, value) = github_get(client, &format!("{GITHUB_API}/user"), Some(token))
         .await
         .map_err(GithubError::Message)?;
-    if status == 401 || status == 403 {
-        return Err(GithubError::Unauthorized);
+    if status != 200 {
+        return Err(map_github_http_error(status, "无法读取 GitHub 账户信息"));
     }
     let payload = value.ok_or_else(|| GithubError::Message("无法读取 GitHub 账户信息".into()))?;
     let login = payload
@@ -633,10 +737,7 @@ async fn fetch_starred(client: &Client, repo: &str, token: &str) -> Result<bool,
     match status {
         200 | 204 => Ok(true),
         404 => Ok(false),
-        401 | 403 => Err(GithubError::Unauthorized),
-        other => Err(GithubError::Message(format!(
-            "GitHub Star 状态查询失败（HTTP {other}）"
-        ))),
+        other => Err(map_github_http_error(other, "GitHub Star 状态查询失败")),
     }
 }
 
@@ -691,6 +792,8 @@ fn build_status(state: &AppState, headers: &HeaderMap) -> StarGateStatus {
     let session = current_session(state, headers).map(|(_, view)| view);
     StarGateStatus {
         enabled: gate.enabled,
+        mask_subscription_urls: gate.mask_subscription_urls,
+        rechecking: state.star.is_rechecking(),
         client_id: client_id
             .as_ref()
             .map(|(value, _)| value.clone())
@@ -747,12 +850,22 @@ pub async fn status_handler(State(state): State<AppState>, headers: HeaderMap) -
         return response;
     }
     let cookie_id = star_cookie_token(&headers);
-    // 验证结果长期有效，但 Star 状态每天复核一次：取消 Star 后功能立即恢复限制。
+    // 验证结果长期有效，但 Star 状态每天在后台异步复核一次（单飞防并发 + 失败退避），不阻塞状态接口返回。
+    let now = now_ms();
     if let Some((session_id, session)) = current_session(&state, &headers)
-        && now_ms() - session.verified_at >= STAR_RECHECK_MS
-        && let Some(token) = state.star.session_token(&session_id)
+        && now - session.verified_at >= STAR_RECHECK_MS
+        && now >= state.star.next_recheck_after()
+        && let Some(guard) = state.star.try_begin_recheck()
     {
-        revalidate_session(&state, &session_id, &token).await;
+        if let Some(token) = state.star.session_token(&session_id) {
+            let bg_state = state.clone();
+            tokio::spawn(async move {
+                let _guard = guard;
+                revalidate_session(&bg_state, &session_id, &token).await;
+            });
+        } else {
+            drop(guard);
+        }
     }
     let mut response = Json(build_status(&state, &headers)).into_response();
     // Cookie 丢失、换了浏览器或访问地址变化时，用数据库里的验证结果补发 Cookie；
@@ -786,6 +899,7 @@ async fn revalidate_session(state: &AppState, session_id: &str, token: &str) {
         Ok(outcome) => {
             state.star.cache_owner(&repo, &outcome.owner);
             state.star.update_session(session_id, outcome.view);
+            state.star.set_next_recheck_after(0);
             crate::admin::audit(
                 state,
                 None,
@@ -795,8 +909,15 @@ async fn revalidate_session(state: &AppState, session_id: &str, token: &str) {
                 "已按每日计划复核 GitHub Star 状态",
             );
         }
-        Err(GithubError::Unauthorized) => state.star.drop_session(session_id),
-        Err(GithubError::Message(_)) => {}
+        Err(GithubError::Unauthorized) => {
+            state.star.drop_session(session_id);
+            state.star.set_next_recheck_after(0);
+        }
+        Err(GithubError::Message(_)) => {
+            state
+                .star
+                .set_next_recheck_after(now_ms() + RECHECK_BACKOFF_MS);
+        }
     }
 }
 
@@ -968,7 +1089,8 @@ pub async fn poll_device_flow(
                 .and_then(Value::as_u64)
                 .unwrap_or(flow.interval + 5)
                 .clamp(5, 60);
-            poll_response("pending", "等待在 GitHub 完成授权", Some(interval), None)
+            state.star.update_flow_interval(flow_id, interval);
+            poll_response("pending", "GitHub 要求降低轮询频率，请稍候", Some(interval), None)
         }
         "expired_token" => {
             state.star.drop_flow(flow_id);
@@ -1003,6 +1125,7 @@ pub async fn refresh_handler(State(state): State<AppState>, headers: HeaderMap) 
         Ok(outcome) => {
             state.star.cache_owner(&repo, &outcome.owner);
             state.star.update_session(&session_id, outcome.view);
+            state.star.set_next_recheck_after(0);
             let mut response = Json(build_status(&state, &headers)).into_response();
             // 通过数据库恢复的会话在这里一并补发 Cookie。
             if star_cookie_token(&headers).as_deref() != Some(session_id.as_str()) {
@@ -1051,6 +1174,7 @@ mod tests {
     fn gate(client_id: &str, repo: &str, features: &[&str]) -> StarGateSettings {
         StarGateSettings {
             enabled: true,
+            mask_subscription_urls: false,
             client_id: client_id.to_string(),
             repo: repo.to_string(),
             protected_features: features.iter().map(|item| item.to_string()).collect(),
@@ -1248,5 +1372,64 @@ mod tests {
             expires_at: now_ms() - 1,
         });
         assert!(store.flow(&flow_id).is_none());
+    }
+
+    #[test]
+    fn store_caps_active_flows_and_persists_slow_down_interval() {
+        let db = std::sync::Arc::new(crate::db::GuardDatabase::open(":memory:").unwrap());
+        let store = StarGateStore::new(db);
+        let now = now_ms();
+        let mut ids = Vec::new();
+        for i in 0..(MAX_ACTIVE_FLOWS + 3) {
+            ids.push(store.insert_flow(Flow {
+                client_id: "Iv1.abc".into(),
+                device_code: format!("device-{i}"),
+                interval: 5,
+                expires_at: now + 60_000 + (i as i64) * 1_000,
+            }));
+        }
+        assert!(store.flow(&ids[0]).is_none(), "最早过期的 flow 应被淘汰");
+        assert!(store.flow(&ids[1]).is_none());
+        assert!(store.flow(&ids[2]).is_none());
+        let latest = ids.last().unwrap();
+        assert!(store.flow(latest).is_some());
+        store.update_flow_interval(latest, 15);
+        assert_eq!(store.flow(latest).unwrap().interval, 15);
+    }
+
+    #[test]
+    fn subscription_visibility_truth_table() {
+        // 默认全关：可见
+        assert!(compute_subscription_urls_visible(false, false, false, false));
+        // 演示脱敏模式优先：即使已 Star 也隐藏
+        assert!(!compute_subscription_urls_visible(true, false, false, true));
+        assert!(!compute_subscription_urls_visible(true, true, true, true));
+        // 只开 Star 验证、不勾隐藏地址：未验证也可见
+        assert!(compute_subscription_urls_visible(false, true, false, false));
+        // 同时开启 Star 验证与隐藏地址：仅验证后可见
+        assert!(!compute_subscription_urls_visible(false, true, true, false));
+        assert!(compute_subscription_urls_visible(false, true, true, true));
+        // Star 验证未启用时，仅勾选隐藏地址不生效
+        assert!(compute_subscription_urls_visible(false, false, true, false));
+    }
+
+    #[test]
+    fn only_401_is_treated_as_unauthorized() {
+        assert!(matches!(
+            map_github_http_error(401, "x"),
+            GithubError::Unauthorized
+        ));
+        assert!(matches!(
+            map_github_http_error(403, "x"),
+            GithubError::Message(_)
+        ));
+        assert!(matches!(
+            map_github_http_error(429, "x"),
+            GithubError::Message(_)
+        ));
+        assert!(matches!(
+            map_github_http_error(500, "x"),
+            GithubError::Message(_)
+        ));
     }
 }

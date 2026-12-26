@@ -32,9 +32,9 @@ pub struct SecureStore {
 
 impl SecureStore {
     /// 加载或生成数据库同目录的密钥文件；内存库使用一次性随机密钥。
-    pub fn load_for_db(db_path: &str) -> Self {
+    pub fn load_for_db(db_path: &str) -> Result<Self, String> {
         if db_path == ":memory:" {
-            return Self::ephemeral();
+            return Ok(Self::ephemeral());
         }
         let key_path = Path::new(db_path)
             .parent()
@@ -42,34 +42,54 @@ impl SecureStore {
             .map(|parent| parent.join(KEY_FILE))
             .unwrap_or_else(|| PathBuf::from(KEY_FILE));
         let key = match fs::read_to_string(&key_path) {
-            Ok(raw) => parse_key(raw.trim()).unwrap_or_else(|| {
-                // 文件存在但内容无效时不要静默覆盖，否则旧数据将永久无法解密。
-                eprintln!(
-                    "[secure-store] 密钥文件 {} 内容无效（应为 64 位十六进制），已停止使用该密钥",
+            Ok(raw) => parse_key(raw.trim()).ok_or_else(|| {
+                // 文件存在但内容无效时拒绝启动，避免静默覆盖或回退到弱密钥。
+                format!(
+                    "密钥文件 {} 内容无效（应为 64 位十六进制），请检查或从备份恢复",
                     key_path.display()
-                );
-                [0u8; 32]
-            }),
-            Err(_) => match write_new_key(&key_path) {
-                Ok(key) => {
-                    eprintln!(
-                        "[secure-store] 已生成数据库加密密钥 {}，请备份；丢失后订阅地址类字段不可恢复",
-                        key_path.display()
-                    );
-                    key
+                )
+            })?,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                match write_new_key(&key_path) {
+                    Ok(key) => {
+                        eprintln!(
+                            "[secure-store] 已生成数据库加密密钥 {}，请备份；丢失后订阅地址类字段不可恢复",
+                            key_path.display()
+                        );
+                        key
+                    }
+                    Err(write_err) if write_err.kind() == std::io::ErrorKind::AlreadyExists => {
+                        let raw = fs::read_to_string(&key_path).map_err(|read_err| {
+                            format!(
+                                "无法读取数据库加密密钥文件 {}：{read_err}",
+                                key_path.display()
+                            )
+                        })?;
+                        parse_key(raw.trim()).ok_or_else(|| {
+                            format!(
+                                "密钥文件 {} 内容无效（应为 64 位十六进制），请检查或从备份恢复",
+                                key_path.display()
+                            )
+                        })?
+                    }
+                    Err(write_err) => {
+                        return Err(format!(
+                            "无法写入数据库加密密钥文件 {}：{write_err}",
+                            key_path.display()
+                        ));
+                    }
                 }
-                Err(err) => {
-                    eprintln!(
-                        "[secure-store] 无法写入密钥文件 {}：{err}",
-                        key_path.display()
-                    );
-                    [0u8; 32]
-                }
-            },
+            }
+            Err(err) => {
+                return Err(format!(
+                    "无法读取数据库加密密钥文件 {}：{err}",
+                    key_path.display()
+                ));
+            }
         };
-        Self {
+        Ok(Self {
             cipher: Aes256Gcm::new_from_slice(&key).expect("32-byte key"),
-        }
+        })
     }
 
     /// 仅用于测试与内存库：每次进程使用一次性密钥。
@@ -260,5 +280,48 @@ mod tests {
         let second = SecureStore::ephemeral();
         let encrypted = first.encrypt("https://secret.example.com");
         assert_eq!(second.decrypt(&encrypted), "");
+    }
+
+    #[test]
+    fn load_for_db_rejects_corrupted_key_file() {
+        let dir = std::env::temp_dir().join(format!(
+            "subgate-secure-store-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let key_path = dir.join(KEY_FILE);
+        fs::write(&key_path, "not-a-valid-hex-key").unwrap();
+        let db_path = dir.join("subgate.db");
+        let err = match SecureStore::load_for_db(db_path.to_str().unwrap()) {
+            Ok(_) => panic!("corrupted db.key must fail fast"),
+            Err(msg) => msg,
+        };
+        assert!(err.contains("内容无效"), "unexpected error: {err}");
+        // 损坏的密钥文件不得被静默覆盖。
+        assert_eq!(
+            fs::read_to_string(&key_path).unwrap(),
+            "not-a-valid-hex-key"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn load_for_db_creates_and_reloads_valid_key() {
+        let dir = std::env::temp_dir().join(format!(
+            "subgate-secure-store-ok-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let db_path = dir.join("subgate.db");
+        let first = SecureStore::load_for_db(db_path.to_str().unwrap()).unwrap();
+        let cipher = first.encrypt("https://sub.example.com/test");
+        let second = SecureStore::load_for_db(db_path.to_str().unwrap()).unwrap();
+        assert_eq!(second.decrypt(&cipher), "https://sub.example.com/test");
+        let _ = fs::remove_dir_all(&dir);
     }
 }

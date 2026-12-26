@@ -123,15 +123,15 @@
 - **公开页**：同一时间最多展示 3 条，其余通过「展开其余 N 条公告」查看；可关闭公告按 `id` + 内容指纹 `revision` 记录在 `localStorage` 的 `sg_notice_dismissals`，标题、正文或级别变化后指纹改变，公告重新出现。
 - **公开接口**：`GET /api/public/config` 的 `announcements` 字段包含 `id`、`title`、`content`、`level`、`dismissible`、`revision` 与 `endsAt`；管理端通过 `GET / PUT /api/admin/settings` 整体读写设置。
 
-### GitHub Star 验证
+### GitHub Star 验证与隐私脱敏
 
-后台「系统 → Star 验证」提供基于 GitHub Device Flow 的 Star 验证：零 scope、无需 client secret 与回调地址，配置保存在设置 `starGate`。
+后台「系统 → Star 验证」与侧栏底部「版本信息」弹窗均提供基于 GitHub Device Flow 的 Star 验证：零 scope、无需 client secret 与回调地址，配置保存在设置 `starGate`。
 
 - **项目内置、部署者零配置**：仓库来自 Cargo `repository` 构建元数据，Client ID 来自 `server/star_gate.rs` 的 `PROJECT_CLIENT_ID`；后台页面只展示当前生效值与来源，输入框是给自建分支用的可选覆盖（解析顺序：后台覆盖 → 环境变量 → 项目内置）。
-- **当前不限制功能**：`protectedFeatures` 默认为空，验证只确认身份，不拦截任何请求。
+- **加密与脱敏解耦**：数据库落库加密（`db.key` + AES-256-GCM）始终默认开启；后台顶栏提供独立的「脱敏」按钮一键切换演示/隐私脱敏模式（`PUT /api/admin/privacy-mask`），`starGate.maskSubscriptionUrls` 与 `protectedFeatures` 默认均为关闭/空，不限制任何现有功能。
 - **作者自动豁免**：仓库 owner 由 `GET /repos/{owner}/{repo}` 解析，与登录账号比对后豁免，不写死作者。
-- **验证状态**：验证结果与加密后的 GitHub 令牌持久化在 SQLite 的 `star_sessions` 表（密钥为同目录 `db.key`），进程重启、换浏览器或 Cookie 丢失后由数据库恢复；独立 Cookie `sg_star`（HttpOnly、SameSite=Strict，有效期一年）只作为索引，不写日志、不返回前端。
-- **管理接口**：`GET /api/admin/star/status`、`POST /api/admin/star/device/start`、`POST /api/admin/star/device/poll`、`POST /api/admin/star/refresh`、`POST /api/admin/star/reset`。
+- **验证状态与异步复核**：验证结果与加密后的 GitHub 令牌持久化在 SQLite 的 `star_sessions` 表（密钥为同目录 `db.key`，损坏或不可读写时直接报错拒绝启动），进程重启、换浏览器或 Cookie 丢失后由数据库恢复；独立 Cookie `sg_star`（HttpOnly、SameSite=Strict，有效期一年）只作为索引。Star 状态每天在后台异步单飞复核一次，区分 `401` 与 `403`/`429` 限流。
+- **管理接口**：`GET /api/admin/star/status`、`POST /api/admin/star/device/start`、`POST /api/admin/star/device/poll`、`POST /api/admin/star/refresh`、`POST /api/admin/star/reset`、`PUT /api/admin/privacy-mask`。
 - 完整说明见 [STAR_GATE.md](./STAR_GATE.md)。
 
 ## 7. 规则中心与预设规则

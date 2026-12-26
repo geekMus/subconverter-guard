@@ -245,6 +245,11 @@ export const api = {
     }),
   starRefresh: () => request<StarGateStatus>("/api/admin/star/refresh", { method: "POST" }),
   starReset: () => request<StarGateStatus>("/api/admin/star/reset", { method: "POST" }),
+  setPrivacyMask: (enabled: boolean) =>
+    request<{ enabled: boolean }>("/api/admin/privacy-mask", {
+      method: "PUT",
+      body: JSON.stringify({ enabled }),
+    }),
   checkProxy: (payload: ProxyCheckRequest) =>
     request<ProxyCheckResult>("/api/admin/network/proxy-check", {
       method: "POST",

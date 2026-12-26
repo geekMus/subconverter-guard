@@ -358,6 +358,7 @@ pub async fn me(
         version: env!("SUBGATE_VERSION").to_string(),
         brand_name: settings.brand_name.clone(),
         brand_icon: settings.brand_icon.clone(),
+        privacy_mask_enabled: settings.privacy_mask_enabled,
     })
     .into_response();
     res.headers_mut()
@@ -473,6 +474,7 @@ pub async fn login(
         version: env!("SUBGATE_VERSION").to_string(),
         brand_name: settings.brand_name.clone(),
         brand_icon: settings.brand_icon.clone(),
+        privacy_mask_enabled: settings.privacy_mask_enabled,
     })
     .into_response();
     res.headers_mut()
@@ -731,6 +733,7 @@ pub async fn events(State(state): State<AppState>, headers: HeaderMap) -> Respon
     let auth_cookie = cookie_token(&headers);
     let auth_bearer = bearer_token(&headers).map(str::to_owned);
     let auth_state = state.clone();
+    let sse_headers = headers.clone();
     // Send an initial comment so proxies (e.g. Vite dev proxy) flush SSE headers
     // immediately and the browser fires `open` without waiting for the first log.
     let stream = tokio_stream::once(Ok::<Event, Infallible>(
@@ -747,7 +750,10 @@ pub async fn events(State(state): State<AppState>, headers: HeaderMap) -> Respon
             return None;
         }
         match msg {
-            Ok(log) => {
+            Ok(mut log) => {
+                if !subscription_urls_visible(&auth_state, &sse_headers) {
+                    mask_log_subscription_urls(&mut log);
+                }
                 let data = serde_json::to_string(&log).ok()?;
                 Some(Ok::<Event, Infallible>(Event::default().event("log").data(data)))
             }
@@ -798,9 +804,46 @@ impl LogsQueryParams {
     }
 }
 
-/// 订阅地址是否允许解密展示：Star 验证关闭，或当前会话已通过验证。
+/// 订阅地址是否允许返回明文：遵循演示脱敏模式与 Star 门禁配置。
 fn subscription_urls_visible(state: &AppState, headers: &HeaderMap) -> bool {
-    crate::star_gate::session_satisfied(state, headers)
+    crate::star_gate::subscription_urls_visible(state, headers)
+}
+
+fn mask_blacklist_entry(entry: &mut crate::models::BlacklistEntry) {
+    if entry.rule_type == crate::models::BlacklistType::Url {
+        entry.pattern = crate::secure_store::HIDDEN_URL.to_string();
+    }
+}
+
+/// 切换管理端演示/隐私脱敏模式（独立于 GitHub Star 验证）。
+#[derive(Deserialize)]
+pub struct PrivacyMaskToggle {
+    pub enabled: bool,
+}
+
+pub async fn set_privacy_mask_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<PrivacyMaskToggle>,
+) -> Response {
+    if let Some(r) = require_auth(&headers, &state) {
+        return r;
+    }
+    let mut next = state.get_settings().as_ref().clone();
+    next.privacy_mask_enabled = body.enabled;
+    if let Err(e) = state.db.save_settings(&next) {
+        return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
+    }
+    state.set_settings(next);
+    audit(
+        &state,
+        Some(&headers),
+        "",
+        "privacy_mask.update",
+        "privacy mask",
+        if body.enabled { "enabled=true" } else { "enabled=false" },
+    );
+    Json(json!({ "enabled": body.enabled })).into_response()
 }
 
 /// 未通过 Star 验证时隐藏请求日志中的订阅地址（保留域名与订阅 ID 供统计）。
@@ -1125,7 +1168,14 @@ pub async fn list_blacklist(
         return r;
     }
     match state.db.list_blacklist(q.rule_type.as_deref(), true) {
-        Ok(items) => Json(items).into_response(),
+        Ok(mut items) => {
+            if !subscription_urls_visible(&state, &headers) {
+                for item in &mut items {
+                    mask_blacklist_entry(item);
+                }
+            }
+            Json(items).into_response()
+        }
         Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     }
 }
@@ -1142,8 +1192,11 @@ pub async fn add_blacklist(
         return err_response(StatusCode::BAD_REQUEST, msg);
     }
     match state.db.upsert_blacklist(&input, "manual") {
-        Ok(entry) => {
+        Ok(mut entry) => {
             state.guard.reload();
+            if !subscription_urls_visible(&state, &headers) {
+                mask_blacklist_entry(&mut entry);
+            }
             (StatusCode::CREATED, Json(entry)).into_response()
         }
         Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
@@ -1170,8 +1223,11 @@ pub async fn update_blacklist(
         return err_response(StatusCode::BAD_REQUEST, msg);
     }
     match state.db.update_blacklist(id, &patch) {
-        Ok(Some(updated)) => {
+        Ok(Some(mut updated)) => {
             state.guard.reload();
+            if !subscription_urls_visible(&state, &headers) {
+                mask_blacklist_entry(&mut updated);
+            }
             Json(updated).into_response()
         }
         Ok(None) => err_response(StatusCode::NOT_FOUND, "规则不存在"),
@@ -1265,7 +1321,7 @@ pub async fn create_short_link_handler(
         settings.short_link_default_ttl_days,
         now,
     ) {
-        Ok(link) => {
+        Ok(mut link) => {
             audit(
                 &state,
                 Some(&headers),
@@ -1274,6 +1330,9 @@ pub async fn create_short_link_handler(
                 &link.code,
                 &format!("ttlDays={} noteChars={}", link.ttl_days, link.note.chars().count()),
             );
+            if !subscription_urls_visible(&state, &headers) {
+                mask_short_link_target(&mut link);
+            }
             (StatusCode::CREATED, Json(link)).into_response()
         }
         Err(CreateShortLinkError::Invalid(msg)) => err_response(StatusCode::BAD_REQUEST, &msg),
@@ -1319,7 +1378,7 @@ pub async fn update_short_link_handler(
         .db
         .update_short_link(id, &note, enabled, ttl_days, expires_at, now)
     {
-        Ok(Some(updated)) => {
+        Ok(Some(mut updated)) => {
             audit(
                 &state,
                 Some(&headers),
@@ -1333,6 +1392,9 @@ pub async fn update_short_link_handler(
                     updated.note.chars().count()
                 ),
             );
+            if !subscription_urls_visible(&state, &headers) {
+                mask_short_link_target(&mut updated);
+            }
             Json(updated).into_response()
         }
         Ok(None) => err_response(StatusCode::NOT_FOUND, "短链不存在"),
@@ -2235,7 +2297,12 @@ pub async fn export_config_handler(
             obj
         })
         .collect();
-    let blacklist = state.db.list_blacklist(None, true).unwrap_or_default();
+    let mut blacklist = state.db.list_blacklist(None, true).unwrap_or_default();
+    if !subscription_urls_visible(&state, &headers) {
+        for item in &mut blacklist {
+            mask_blacklist_entry(item);
+        }
+    }
     let mut settings_value =
         serde_json::to_value(state.get_settings().as_ref()).unwrap_or_else(|_| json!({}));
     if !include_secrets

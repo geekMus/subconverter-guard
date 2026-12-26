@@ -12,8 +12,12 @@ import {
   Rss,
   Trash2,
 } from "lucide-vue-next";
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { api } from "../api";
+import { PRIVACY_MASK_EVENT, STAR_STATUS_EVENT } from "../composables/useStarStatus";
+
+const HIDDEN_URL = "https://hidden.invalid/star-required";
+const editingUrlMasked = ref(false);
 import { formatBytes, formatFullTime, formatTime } from "../format";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import EmptyState from "./ui/EmptyState.vue";
@@ -122,6 +126,7 @@ async function load() {
 
 function openCreate() {
   editing.value = null;
+  editingUrlMasked.value = false;
   Object.assign(form, { name: "", url: "", userAgent: "", note: "", refreshInterval: "", enabled: true });
   formError.value = "";
   formOpen.value = true;
@@ -129,9 +134,11 @@ function openCreate() {
 
 function openEdit(item: AggSourceView) {
   editing.value = item;
+  const masked = item.url === HIDDEN_URL;
+  editingUrlMasked.value = masked;
   Object.assign(form, {
     name: item.name,
-    url: item.url,
+    url: masked ? "" : item.url,
     userAgent: item.userAgent,
     note: item.note,
     refreshInterval: item.refreshIntervalMinutes > 0 ? String(item.refreshIntervalMinutes) : "",
@@ -193,7 +200,8 @@ function closeForm() {
 async function submitForm() {
   if (saving.value) return;
   const url = form.url.trim();
-  if (!url) {
+  const keepMaskedUrl = Boolean(editing.value && editingUrlMasked.value && !url);
+  if (!url && !keepMaskedUrl) {
     formError.value = t("请填写订阅链接");
     return;
   }
@@ -204,7 +212,7 @@ async function submitForm() {
   }
   const payload: AggSourceInput = {
     name: form.name.trim() || undefined,
-    url,
+    url: keepMaskedUrl ? undefined : url,
     userAgent: form.userAgent.trim(),
     note: form.note.trim(),
     enabled: form.enabled,
@@ -356,8 +364,19 @@ async function confirmDelete() {
   }
 }
 
-onMounted(() => {
+function handleVisibilityRefresh() {
   void load();
+}
+
+onMounted(() => {
+  window.addEventListener(PRIVACY_MASK_EVENT, handleVisibilityRefresh);
+  window.addEventListener(STAR_STATUS_EVENT, handleVisibilityRefresh);
+  void load();
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener(PRIVACY_MASK_EVENT, handleVisibilityRefresh);
+  window.removeEventListener(STAR_STATUS_EVENT, handleVisibilityRefresh);
 });
 </script>
 
@@ -545,15 +564,21 @@ onMounted(() => {
           <el-input v-model="form.name" maxlength="60" :placeholder="t('例如 机场 A（留空则使用域名）')" />
         </div>
         <div>
-          <label class="st-label st-label--required">{{ t("订阅链接") }}</label>
+          <label class="st-label" :class="{ 'st-label--required': !editingUrlMasked }">{{ t("订阅链接") }}</label>
           <el-input
             v-model="form.url"
             class="mono"
-            placeholder="https://sub.example.com/api/v1/client/subscribe?token=..."
+            :placeholder="editingUrlMasked ? t('当前已脱敏，留空则保留原订阅链接') : 'https://sub.example.com/api/v1/client/subscribe?token=...'"
             spellcheck="false"
             autocomplete="off"
           />
-          <p class="st-hint">{{ t("仅支持 http/https。添加或修改地址后会自动抓取一次节点与流量信息。") }}</p>
+          <p class="st-hint">
+            {{
+              editingUrlMasked
+                ? t("当前处于脱敏状态，留空保存将保留原订阅地址；如需替换，请输入新的 http/https 链接。")
+                : t("仅支持 http/https。添加或修改地址后会自动抓取一次节点与流量信息。")
+            }}
+          </p>
         </div>
         <div>
           <label class="st-label">{{ t("User-Agent（可选）") }}</label>

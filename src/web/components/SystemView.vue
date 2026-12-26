@@ -581,6 +581,21 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   get "security.totp.disable"() {
     return t("关闭两步验证");
   },
+  get "privacy_mask.update"() {
+    return t("切换演示脱敏模式");
+  },
+  get "star_device_start"() {
+    return t("发起 Star 验证");
+  },
+  get "star_verify"() {
+    return t("完成 Star 验证");
+  },
+  get "star_revalidate"() {
+    return t("复核 Star 状态");
+  },
+  get "star_reset"() {
+    return t("解除 Star 验证");
+  },
 };
 
 function auditLabel(action: string): string {
@@ -640,6 +655,9 @@ onMounted(() => {
         <div class="st-settings-section-body space-y-4">
           <p class="st-hint !mt-0">
             {{ t("导入前会展示影响范围，请确认文件来源可信。") }}
+          </p>
+          <p class="st-hint !mt-0">
+            {{ t("注意：导出的 JSON 不包含数据库加密密钥 db.key；备份数据库文件时请一并备份同目录的 db.key，否则日志、短链与聚合源中的加密地址将无法恢复。") }}
           </p>
           <div class="flex flex-wrap items-center gap-3">
             <label class="flex items-center gap-2.5 text-xs text-ink-2">

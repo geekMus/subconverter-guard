@@ -15,6 +15,18 @@ const IMAGE_NAME: &str = "ghcr.io/geekmus/subgate";
 const GHCR_TOKEN_URL: &str =
     "https://ghcr.io/token?service=ghcr.io&scope=repository:geekmus/subgate:pull";
 const GHCR_TAGS_URL: &str = "https://ghcr.io/v2/geekmus/subgate/tags/list?n=1000";
+const GITHUB_RELEASES_API: &str = "https://api.github.com/repos/geekMus/subgate/releases";
+const RELEASE_NOTES_MAX_CHARS: usize = 1200;
+const RELEASE_TIMEOUT_SECS: u64 = 4;
+const USER_AGENT: &str = concat!("Subgate/", env!("SUBGATE_VERSION"));
+
+#[derive(Debug, Clone, Default)]
+struct ReleaseSummary {
+    title: Option<String>,
+    notes: Option<String>,
+    url: Option<String>,
+    published_at: Option<String>,
+}
 
 fn parse_version_tuple(raw: &str) -> Option<[u64; 4]> {
     let trimmed = raw.trim().trim_start_matches('v');
@@ -46,12 +58,111 @@ fn latest_release_tag(tags: &[String]) -> Option<String> {
         .cloned()
 }
 
-fn build_payload(current: &str, latest: Option<String>, error: Option<String>) -> Value {
+fn normalize_release_notes(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let count = trimmed.chars().count();
+    if count <= RELEASE_NOTES_MAX_CHARS {
+        return Some(trimmed.to_string());
+    }
+    let truncated: String = trimmed.chars().take(RELEASE_NOTES_MAX_CHARS).collect();
+    Some(format!("{}…", truncated.trim_end()))
+}
+
+fn parse_release_summary(payload: &Value) -> Option<ReleaseSummary> {
+    let title = payload
+        .get("name")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    let notes = payload
+        .get("body")
+        .and_then(Value::as_str)
+        .and_then(normalize_release_notes);
+    let url = payload
+        .get("html_url")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| value.starts_with("https://"))
+        .map(str::to_string);
+    let published_at = payload
+        .get("published_at")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    if title.is_none() && notes.is_none() && url.is_none() {
+        return None;
+    }
+    Some(ReleaseSummary {
+        title,
+        notes,
+        url,
+        published_at,
+    })
+}
+
+async fn fetch_release_json(
+    client: &reqwest::Client,
+    url: &str,
+    github_token: Option<&str>,
+) -> Option<Value> {
+    let mut req = client
+        .get(url)
+        .header("Accept", "application/vnd.github+json")
+        .header("User-Agent", USER_AGENT)
+        .timeout(Duration::from_secs(RELEASE_TIMEOUT_SECS));
+    if let Some(token) = github_token.filter(|value| !value.is_empty()) {
+        req = req.bearer_auth(token);
+    }
+    let res = req.send().await.ok()?;
+    if !res.status().is_success() {
+        return None;
+    }
+    res.json::<Value>().await.ok()
+}
+
+/// 最佳努力读取 Release Notes 摘要：失败静默返回 None，绝不影响 GHCR 版本检查结果。
+async fn fetch_release_summary(
+    client: &reqwest::Client,
+    tag: Option<&str>,
+    github_token: Option<&str>,
+) -> Option<ReleaseSummary> {
+    if let Some(tag) = tag.map(str::trim).filter(|value| !value.is_empty()) {
+        let bare = tag.trim_start_matches('v');
+        let candidates = [
+            format!("{GITHUB_RELEASES_API}/tags/{bare}"),
+            format!("{GITHUB_RELEASES_API}/tags/v{bare}"),
+        ];
+        for url in candidates {
+            if let Some(payload) = fetch_release_json(client, &url, github_token).await
+                && let Some(summary) = parse_release_summary(&payload)
+            {
+                return Some(summary);
+            }
+        }
+    }
+    let latest_url = format!("{GITHUB_RELEASES_API}/latest");
+    fetch_release_json(client, &latest_url, github_token)
+        .await
+        .and_then(|payload| parse_release_summary(&payload))
+}
+
+fn build_payload_with_release(
+    current: &str,
+    latest: Option<String>,
+    error: Option<String>,
+    release: Option<ReleaseSummary>,
+) -> Value {
     let update_available = latest
         .as_deref()
         .and_then(parse_version_tuple)
         .zip(parse_version_tuple(current))
         .is_some_and(|(latest_tuple, current_tuple)| latest_tuple > current_tuple);
+    let release = release.unwrap_or_default();
     json!({
         "ok": error.is_none(),
         "current": current,
@@ -63,7 +174,20 @@ fn build_payload(current: &str, latest: Option<String>, error: Option<String>) -
         "imageUrl": IMAGE_URL,
         "source": "ghcr",
         "error": error,
+        "commit": env!("SUBGATE_BUILD_COMMIT"),
+        "branch": env!("SUBGATE_BUILD_BRANCH"),
+        "os": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+        "releaseTitle": release.title,
+        "releaseNotes": release.notes,
+        "releaseUrl": release.url,
+        "publishedAt": release.published_at,
     })
+}
+
+#[cfg(test)]
+fn build_payload(current: &str, latest: Option<String>, error: Option<String>) -> Value {
+    build_payload_with_release(current, latest, error, None)
 }
 
 async fn fetch_ghcr_tags(client: &reqwest::Client) -> Result<Vec<String>, String> {
@@ -116,15 +240,23 @@ async fn fetch_ghcr_tags(client: &reqwest::Client) -> Result<Vec<String>, String
 pub async fn fetch_version_check(state: &AppState) -> Value {
     let current = env!("SUBGATE_VERSION").to_string();
     let http = state.http.current();
+    let github_token = state.star.active_github_token();
     match fetch_ghcr_tags(&http).await {
         Ok(tags) => {
             let latest = latest_release_tag(&tags);
             if latest.is_none() {
-                return build_payload(&current, None, Some("镜像仓库中未找到日期版本标签".into()));
+                return build_payload_with_release(
+                    &current,
+                    None,
+                    Some("镜像仓库中未找到日期版本标签".into()),
+                    None,
+                );
             }
-            build_payload(&current, latest, None)
+            let release =
+                fetch_release_summary(&http, latest.as_deref(), github_token.as_deref()).await;
+            build_payload_with_release(&current, latest, None, release)
         }
-        Err(err) => build_payload(&current, None, Some(err)),
+        Err(err) => build_payload_with_release(&current, None, Some(err), None),
     }
 }
 
@@ -172,5 +304,40 @@ mod tests {
         let dev_ahead = build_payload("2026.12.21+dev", Some("2026.12.20.30".into()), None);
         assert_eq!(dev_ahead["updateAvailable"], false);
         assert_eq!(dev_ahead["repoUrl"], REPO_URL);
+        assert_eq!(dev_ahead["commit"], env!("SUBGATE_BUILD_COMMIT"));
+        assert_eq!(dev_ahead["branch"], env!("SUBGATE_BUILD_BRANCH"));
+        assert_eq!(dev_ahead["os"], std::env::consts::OS);
+        assert_eq!(dev_ahead["arch"], std::env::consts::ARCH);
+    }
+
+    #[test]
+    fn release_notes_normalize_and_truncate() {
+        assert_eq!(normalize_release_notes("   \n  "), None);
+        assert_eq!(
+            normalize_release_notes("  - fix: one  ").as_deref(),
+            Some("- fix: one")
+        );
+        let long = "a".repeat(RELEASE_NOTES_MAX_CHARS + 50);
+        let truncated = normalize_release_notes(&long).unwrap();
+        assert!(truncated.ends_with('…'));
+        assert_eq!(truncated.chars().count(), RELEASE_NOTES_MAX_CHARS + 1);
+    }
+
+    #[test]
+    fn release_summary_parses_fields_safely() {
+        let payload = json!({
+            "name": "2026.12.26",
+            "body": "### Highlights\n- Improved Star verification",
+            "html_url": "https://github.com/geekMus/subgate/releases/tag/2026.12.26",
+            "published_at": "2026-12-26T00:00:00Z"
+        });
+        let summary = parse_release_summary(&payload).unwrap();
+        assert_eq!(summary.title.as_deref(), Some("2026.12.26"));
+        assert!(summary.notes.unwrap().contains("Improved Star verification"));
+        assert_eq!(
+            summary.url.as_deref(),
+            Some("https://github.com/geekMus/subgate/releases/tag/2026.12.26")
+        );
+        assert!(parse_release_summary(&json!({ "html_url": "javascript:alert(1)" })).is_none());
     }
 }

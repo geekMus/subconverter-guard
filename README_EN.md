@@ -58,12 +58,13 @@ Subgate sits between clients and subconverter. It handles request auditing, acce
 - **Proxy group orchestration**: static groups can be deleted directly; referencing rules can fall back to the group's first member, switch to DIRECT, or be deleted (FINAL / MATCH is always kept), and member references in other selectors are cleaned. Dynamic capabilities can also remove groups from Clash / Mihomo output by name or `*` wildcard while leaving the static content unchanged.
 - **Rule inspection**: no internal/external switch. Pick a library rule, a public rule config, an external URL, or upload / paste content (≤1 MB) to get capability profiles, Mainland China routing, regional routing, target roles, policy groups and searchable details. The admin console and public page share the same components.
 
-**GitHub star verification**
+**GitHub star verification and privacy**
 
-- **Device Flow authorization**: System → Star verification runs the GitHub device flow with zero scopes and reports whether the signed-in account has starred the project. The repository and OAuth App ship with the project, so self-hosting needs no configuration, client secret or callback URL.
+- **Device Flow authorization**: System → Star verification and the Version Info dialog both run the GitHub device flow with zero scopes and report whether the account has starred the project. The repository and OAuth App ship with the project, so self-hosting needs no configuration, client secret or callback URL.
 - **Automatic owner exemption**: the repository owner is resolved from the GitHub repository API and compared with the signed-in account, so the author never has to star the project; no author is hardcoded.
-- **Nothing restricted yet**: the protected feature list is empty by default, so verification only confirms identity and blocks nothing. Settings are `starGate.enabled / clientId / repo / protectedFeatures`, and capabilities such as subscription audit can be added later.
-- **Verification is never persisted**: the GitHub token stays in process memory for refreshes, the verification result expires after 24 hours and needs a new run after a restart; no long-lived token is stored and tokens never reach logs.
+- **Persisted verification & safe recheck**: verification state and the encrypted GitHub access token are persisted in SQLite `star_sessions` (encrypted with `db.key`, AES-256-GCM, 1-year validity) and survive restarts. Star status is rechecked daily asynchronously with singleflight protection and backoff, distinguishing `401` (revoked) from `403`/`429` (rate limit, session kept).
+- **Decoupled encryption & privacy masking**: at-rest URL encryption (`db.key` + AES-256-GCM) is always enabled independently of Star verification (failing fast if `db.key` is corrupted/unreadable). The console top bar provides a one-click demo privacy mask toggle, while `starGate.maskSubscriptionUrls` and `protectedFeatures` default to `false` / empty so existing features are never blocked.
+- **Release notes & redacted issue reporting**: the Version Info dialog shows GHCR update checks, GitHub release note summaries, and a one-click redacted GitHub Issue link containing no subscription URLs, domains, tokens or credentials.
 
 **Operations**
 

@@ -3602,5 +3602,33 @@
   {
     "zh": "已按每日计划复核 GitHub Star 状态",
     "en": "Rechecked the GitHub star status on the daily schedule"
+  },
+  {
+    "zh": "密钥文件 {} 内容无效（应为 64 位十六进制），请检查或从备份恢复",
+    "en": "Key file {} is invalid (expected 64 hex characters); inspect it or restore it from backup"
+  },
+  {
+    "zh": "无法读取数据库加密密钥文件 {}：{err}",
+    "en": "Failed to read database encryption key file {}: {err}"
+  },
+  {
+    "zh": "无法读取数据库加密密钥文件 {}：{read_err}",
+    "en": "Failed to read database encryption key file {}: {read_err}"
+  },
+  {
+    "zh": "无法写入数据库加密密钥文件 {}：{write_err}",
+    "en": "Failed to write database encryption key file {}: {write_err}"
+  },
+  {
+    "zh": "GitHub 要求降低轮询频率，请稍候",
+    "en": "GitHub asked to slow down polling; please wait"
+  },
+  {
+    "zh": "无法读取 GitHub 账户信息（HTTP {other}）",
+    "en": "Failed to read GitHub account info (HTTP {other})"
+  },
+  {
+    "zh": "GitHub Star 状态查询失败",
+    "en": "GitHub star status check failed"
   }
 ]

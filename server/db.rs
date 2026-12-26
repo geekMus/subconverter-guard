@@ -218,6 +218,10 @@ fn settings_pairs(settings: &RuntimeSettings) -> Vec<(&'static str, String)> {
             serde_json::to_string(&settings.proxy_bypass).unwrap(),
         ),
         (
+            "privacyMaskEnabled",
+            serde_json::to_string(&settings.privacy_mask_enabled).unwrap(),
+        ),
+        (
             "starGate",
             serde_json::to_string(&settings.star_gate).unwrap(),
         ),
@@ -698,6 +702,37 @@ impl GuardDatabase {
             ],
         )?;
         Ok(())
+    }
+
+    /// 仅更新 Star 验证状态字段与时间戳，不读取或重加密 GitHub 访问令牌。
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_star_session_status(
+        &self,
+        token: &str,
+        login: &str,
+        avatar_url: &str,
+        starred: bool,
+        owner_exempt: bool,
+        verified_at: i64,
+        expires_at: i64,
+    ) -> rusqlite::Result<bool> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let changed = conn.execute(
+            "UPDATE star_sessions
+             SET login = ?2, avatar_url = ?3, starred = ?4, owner_exempt = ?5,
+                 verified_at = ?6, expires_at = ?7
+             WHERE token = ?1",
+            rusqlite::params![
+                token,
+                login,
+                avatar_url,
+                starred as i64,
+                owner_exempt as i64,
+                verified_at,
+                expires_at
+            ],
+        )?;
+        Ok(changed > 0)
     }
 
     /// 读取 Star 验证会话；返回解密后的 GitHub 令牌。
@@ -1201,8 +1236,10 @@ impl GuardDatabase {
             }
             Connection::open(db_path)?
         };
-        // 订阅地址加密器：密钥与数据库同目录（db.key），内存库使用一次性密钥。
-        let store = crate::secure_store::SecureStore::load_for_db(db_path);
+        // 订阅地址加密器：密钥与数据库同目录（db.key），内存库使用一次性密钥；密钥损坏或不可读写时直接失败。
+        let store = crate::secure_store::SecureStore::load_for_db(db_path).map_err(|msg| {
+            rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other(msg)))
+        })?;
 
         conn.execute_batch(
             "
@@ -2898,6 +2935,11 @@ impl GuardDatabase {
             proxy_mode: parse_proxy_mode_field(&map, defaults.proxy_mode.clone()),
             proxy_url: parse_field(&map, "proxyUrl", defaults.proxy_url.clone()),
             proxy_bypass: parse_field(&map, "proxyBypass", defaults.proxy_bypass.clone()),
+            privacy_mask_enabled: parse_field(
+                &map,
+                "privacyMaskEnabled",
+                defaults.privacy_mask_enabled,
+            ),
             star_gate: parse_field(&map, "starGate", defaults.star_gate.clone()),
         }
     }
@@ -3818,8 +3860,10 @@ mod tests {
             proxy_mode: "proxy".into(),
             proxy_url: "http://127.0.0.1:7890/".into(),
             proxy_bypass: "example.com".into(),
+            privacy_mask_enabled: true,
             star_gate: crate::star_gate::StarGateSettings {
                 enabled: true,
+                mask_subscription_urls: true,
                 client_id: "Iv1.abc123".into(),
                 repo: "geekMus/subgate".into(),
                 protected_features: vec!["subscription-audit".into()],
@@ -3842,13 +3886,43 @@ mod tests {
         assert_eq!(loaded.proxy_mode, "proxy");
         assert_eq!(loaded.proxy_url, "http://127.0.0.1:7890/");
         assert_eq!(loaded.proxy_bypass, "example.com");
+        assert!(loaded.privacy_mask_enabled);
         assert!(loaded.star_gate.enabled);
+        assert!(loaded.star_gate.mask_subscription_urls);
         assert_eq!(loaded.star_gate.client_id, "Iv1.abc123");
         assert_eq!(loaded.star_gate.repo, "geekMus/subgate");
         assert_eq!(
             loaded.star_gate.protected_features,
             vec!["subscription-audit".to_string()]
         );
+    }
+
+    #[test]
+    fn update_star_session_status_keeps_token_ciphertext_intact() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        let original_enc = db.secure_store().encrypt("gh-token-secret");
+        db.upsert_star_session("sess-1", "alice", "", false, false, 100, 200, &original_enc)
+            .unwrap();
+        let updated = db
+            .update_star_session_status("sess-1", "alice", "https://avatar", true, false, 300, 400)
+            .unwrap();
+        assert!(updated);
+        let raw_enc: String = db
+            .with_conn(|conn| {
+                conn.query_row(
+                    "SELECT github_token_enc FROM star_sessions WHERE token = 'sess-1'",
+                    [],
+                    |row| row.get(0),
+                )
+            })
+            .unwrap();
+        assert_eq!(raw_enc, original_enc, "状态更新不应重新加密令牌");
+        let rec = db.star_session("sess-1").unwrap().unwrap();
+        assert!(rec.starred);
+        assert_eq!(rec.avatar_url, "https://avatar");
+        assert_eq!(rec.verified_at, 300);
+        assert_eq!(rec.expires_at, 400);
+        assert_eq!(rec.github_token, "gh-token-secret");
     }
 
     #[test]

@@ -8,6 +8,7 @@ import {
   ExternalLink,
   Github,
   Loader2,
+  Network,
   RefreshCw,
   ShieldCheck,
   Star,
@@ -16,6 +17,7 @@ import {
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { api } from "../api";
 import { useDraft } from "../composables/useDraft";
+import { STAR_STATUS_EVENT, useStarStatus } from "../composables/useStarStatus";
 import { formatFullTime } from "../format";
 import { DEFAULT_SETTINGS } from "../settingsDefaults";
 import DraftSaveBar from "./ui/DraftSaveBar.vue";
@@ -27,9 +29,25 @@ import UiSwitch from "./ui/UiSwitch.vue";
 const emit = defineEmits<{
   notify: [msg: string, tone?: "ok" | "err"];
   dirtyChange: [dirty: boolean, count: number];
+  openNetwork: [];
 }>();
 
 const { draft, dirty, dirtyCount, commit, reset } = useDraft<RuntimeSettings>(DEFAULT_SETTINGS);
+const { starStatus, setStarStatus } = useStarStatus();
+
+// 规划中的可受保护功能清单（当前仅作配置登记，不拦截任何既有转换链路）。
+const FEATURE_CATALOG = computed(() => [
+  {
+    key: "subscription-audit",
+    label: t("订阅审计（规划中）"),
+    desc: t("周期性订阅使用趋势与异常访问分析导出。"),
+  },
+  {
+    key: "rule-diff-batch",
+    label: t("规则批量对比（规划中）"),
+    desc: t("多条规则并行检验、版本差异与失效规则集巡检。"),
+  },
+]);
 
 interface DeviceFlow {
   flowId: string;
@@ -46,7 +64,7 @@ const loadError = ref("");
 const saving = ref(false);
 const saveError = ref("");
 const actionError = ref("");
-const status = ref<StarGateStatus | null>(null);
+const status = computed<StarGateStatus | null>(() => starStatus.value);
 const refreshing = ref(false);
 const resetting = ref(false);
 const starting = ref(false);
@@ -54,12 +72,28 @@ const flow = ref<DeviceFlow | null>(null);
 const flowMessage = ref("");
 const pollPending = ref(false);
 let pollTimer: number | undefined;
+let polling = false;
 
 const session = computed(() => status.value?.session ?? null);
-const protectedFeatures = computed(() => status.value?.protectedFeatures ?? []);
+const protectedFeatures = computed(() => draft.starGate.protectedFeatures ?? []);
+const customProtectedFeatures = computed(() => {
+  const known = new Set(FEATURE_CATALOG.value.map((item) => item.key));
+  return protectedFeatures.value.filter((item) => !known.has(item));
+});
 const resolvedClientId = computed(() => status.value?.clientId ?? "");
 const resolvedRepo = computed(() => status.value?.repo ?? "");
+const repoUrl = computed(() => (resolvedRepo.value ? `https://github.com/${resolvedRepo.value}` : ""));
 const configReady = computed(() => Boolean(resolvedClientId.value && resolvedRepo.value));
+const isGithubNetworkError = computed(() => {
+  const text = `${actionError.value} ${flowMessage.value}`.toLowerCase();
+  const marker = t("无法连接").toLowerCase();
+  return (
+    text.includes(marker) ||
+    text.includes("connect") ||
+    text.includes("timeout") ||
+    text.includes("network")
+  );
+});
 const verifyLink = computed(
   () => flow.value?.verificationUriComplete || flow.value?.verificationUri || "",
 );
@@ -88,11 +122,33 @@ watch(
   { immediate: true },
 );
 
+function handleVisibilityChange() {
+  if (!flow.value) return;
+  if (document.hidden) {
+    stopPoll();
+    return;
+  }
+  void poll();
+  if (flow.value) schedulePoll(flow.value.interval);
+}
+
+function handleExternalStarStatus(event: Event) {
+  const detail = (event as CustomEvent<StarGateStatus | null>).detail;
+  if (detail) {
+    // 同步来自版本弹窗的验证状态更新。
+    starStatus.value = detail;
+  }
+}
+
 onMounted(() => {
+  document.addEventListener("visibilitychange", handleVisibilityChange);
+  window.addEventListener(STAR_STATUS_EVENT, handleExternalStarStatus);
   void load();
 });
 
 onBeforeUnmount(() => {
+  document.removeEventListener("visibilitychange", handleVisibilityChange);
+  window.removeEventListener(STAR_STATUS_EVENT, handleExternalStarStatus);
   stopPoll();
   emit("dirtyChange", false, 0);
 });
@@ -101,9 +157,9 @@ async function load() {
   loading.value = true;
   loadError.value = "";
   try {
-    const [settings, starStatus] = await Promise.all([api.getSettings(), api.starStatus()]);
+    const [settings, fetchedStatus] = await Promise.all([api.getSettings(), api.starStatus()]);
     commit(settings);
-    status.value = starStatus;
+    setStarStatus(fetchedStatus);
     loaded.value = true;
   } catch (error) {
     loadError.value = errorText(error);
@@ -119,13 +175,29 @@ async function save() {
   try {
     const saved = await api.saveSettings(draft);
     commit(saved);
-    status.value = await api.starStatus();
+    const nextStatus = await api.starStatus();
+    setStarStatus(nextStatus);
     emit("notify", t("已保存 Star 验证设置"), "ok");
   } catch (error) {
     saveError.value = errorText(error);
   } finally {
     saving.value = false;
   }
+}
+
+function toggleProtectedFeature(key: string) {
+  const list = draft.starGate.protectedFeatures;
+  const idx = list.indexOf(key);
+  if (idx >= 0) {
+    list.splice(idx, 1);
+  } else {
+    list.push(key);
+  }
+}
+
+function openRepoPage() {
+  if (!repoUrl.value) return;
+  window.open(repoUrl.value, "_blank", "noopener,noreferrer");
 }
 
 function discardChanges() {
@@ -174,7 +246,7 @@ async function startVerification() {
 
 async function poll() {
   const current = flow.value;
-  if (!current) return;
+  if (!current || polling) return;
   if (current.expiresAt <= Date.now()) {
     stopPoll();
     flow.value = null;
@@ -182,6 +254,7 @@ async function poll() {
     flowMessage.value = t("验证码已过期，请重新获取");
     return;
   }
+  polling = true;
   try {
     const result: StarPollResult = await api.starDevicePoll(current.flowId);
     if (result.state === "complete") {
@@ -189,15 +262,17 @@ async function poll() {
       flow.value = null;
       pollPending.value = false;
       flowMessage.value = "";
-      status.value = await api.starStatus();
-      emit("notify", t("GitHub Star 验证已完成"), "ok");
+      const nextStatus = await api.starStatus();
+      setStarStatus(nextStatus);
+      const ok = Boolean(nextStatus.session && (nextStatus.session.starred || nextStatus.session.ownerExempt));
+      emit("notify", ok ? t("GitHub Star 验证已完成") : t("已授权 GitHub 账号，请先为项目点亮 Star 后刷新"), "ok");
       return;
     }
     if (result.state === "pending") {
       flowMessage.value = result.message;
       if (result.interval && result.interval !== current.interval) {
         current.interval = result.interval;
-        schedulePoll(result.interval);
+        if (!document.hidden) schedulePoll(result.interval);
       }
       return;
     }
@@ -205,10 +280,13 @@ async function poll() {
     flow.value = null;
     pollPending.value = false;
     flowMessage.value = result.message;
-    status.value = await api.starStatus().catch(() => status.value);
+    const nextStatus = await api.starStatus().catch(() => status.value);
+    setStarStatus(nextStatus);
   } catch (error) {
     // 网络抖动时保留验证码，等待下一次轮询。
     flowMessage.value = errorText(error);
+  } finally {
+    polling = false;
   }
 }
 
@@ -224,11 +302,13 @@ async function refreshStatus() {
   refreshing.value = true;
   actionError.value = "";
   try {
-    status.value = await api.starRefresh();
+    const nextStatus = await api.starRefresh();
+    setStarStatus(nextStatus);
     emit("notify", t("验证状态已刷新"), "ok");
   } catch (error) {
     actionError.value = errorText(error);
-    status.value = await api.starStatus().catch(() => status.value);
+    const nextStatus = await api.starStatus().catch(() => status.value);
+    setStarStatus(nextStatus);
   } finally {
     refreshing.value = false;
   }
@@ -239,7 +319,8 @@ async function resetVerification() {
   resetting.value = true;
   actionError.value = "";
   try {
-    status.value = await api.starReset();
+    const nextStatus = await api.starReset();
+    setStarStatus(nextStatus);
     cancelVerification();
     emit("notify", t("已解除 Star 验证"), "ok");
   } catch (error) {
@@ -311,7 +392,17 @@ function openVerifyPage() {
           :closable="false"
           show-icon
           class="st-el-alert lg:col-span-2"
-        />
+        >
+          <template v-if="isGithubNetworkError" #default>
+            <div class="mt-2 flex flex-wrap items-center gap-2">
+              <span class="text-xs">{{ t("如果实例无法直连 GitHub，可在网络设置中配置出站代理。") }}</span>
+              <UiButton variant="quiet" size="sm" @click="emit('openNetwork')">
+                <Network class="h-3.5 w-3.5" />
+                {{ t("配置出站代理") }}
+              </UiButton>
+            </div>
+          </template>
+        </el-alert>
 
         <section class="st-card st-settings-section lg:col-span-2">
           <header class="st-settings-section-head">
@@ -362,6 +453,15 @@ function openVerifyPage() {
                 </p>
               </div>
               <div class="st-star-actions">
+                <UiButton
+                  v-if="!session.starred && !session.ownerExempt && repoUrl"
+                  variant="primary"
+                  size="sm"
+                  @click="openRepoPage"
+                >
+                  <Star class="h-3.5 w-3.5" />
+                  {{ t("去仓库点亮 Star") }}
+                </UiButton>
                 <UiButton
                   variant="quiet"
                   size="sm"
@@ -460,11 +560,18 @@ function openVerifyPage() {
           </header>
           <div class="st-settings-section-body st-star-fields">
             <p class="st-star-note">
-              {{ t("开启后只有完成验证的账号才能使用受保护功能；当前受保护功能为空，不会限制任何现有功能。") }}
+              {{ t("订阅地址的数据库加密（db.key + AES-256-GCM）始终默认开启，与是否启用 Star 验证无关；也可以直接用顶栏的「脱敏」按钮一键切换演示脱敏模式。") }}
             </p>
-            <p class="st-star-note">
-              {{ t("开启后请求日志与短链中的订阅地址会隐藏为占位地址，完成验证后恢复显示；这些字段在数据库中始终是密文。") }}
-            </p>
+
+            <div class="st-star-option-row">
+              <div>
+                <p class="st-star-option-title">{{ t("未验证时隐藏订阅地址") }}</p>
+                <p class="st-star-option-desc">
+                  {{ t("开启后，只有同时启用 Star 验证且未通过验证时，日志、短链、聚合源与 URL 黑名单才会隐藏为占位地址；默认关闭。") }}
+                </p>
+              </div>
+              <UiSwitch v-model="draft.starGate.maskSubscriptionUrls" :label="t('未验证时隐藏订阅地址')" />
+            </div>
 
             <div class="st-star-effective">
               <div class="st-star-effective-row">
@@ -525,17 +632,47 @@ function openVerifyPage() {
               </div>
             </div>
           </header>
-          <div class="st-settings-section-body">
-            <div v-if="protectedFeatures.length" class="st-star-features">
-              <span v-for="feature in protectedFeatures" :key="feature" class="st-star-feature">
-                {{ feature }}
-              </span>
+          <div class="st-settings-section-body space-y-3">
+            <div class="st-star-feature-list">
+              <div
+                v-for="item in FEATURE_CATALOG"
+                :key="item.key"
+                class="st-star-option-row"
+              >
+                <div class="min-w-0">
+                  <p class="st-star-option-title">
+                    <span>{{ item.label }}</span>
+                    <code class="st-star-feature-key">{{ item.key }}</code>
+                  </p>
+                  <p class="st-star-option-desc">{{ item.desc }}</p>
+                </div>
+                <UiSwitch
+                  :model-value="protectedFeatures.includes(item.key)"
+                  :label="item.label"
+                  @update:model-value="toggleProtectedFeature(item.key)"
+                />
+              </div>
             </div>
+
+            <div v-if="customProtectedFeatures.length" class="st-star-features">
+              <button
+                v-for="feature in customProtectedFeatures"
+                :key="feature"
+                type="button"
+                class="st-star-feature st-star-feature--removable"
+                :title="t('点击移除')"
+                @click="toggleProtectedFeature(feature)"
+              >
+                <span>{{ feature }}</span>
+                <span aria-hidden="true">×</span>
+              </button>
+            </div>
+
             <EmptyState
-              v-else
+              v-if="!protectedFeatures.length"
               :icon="ShieldCheck"
               :title="t('当前没有受 Star 验证限制的功能')"
-              :description="t('后续可按需把订阅审计等能力加入保护列表；现在验证只用于确认身份，不会拦截任何操作。')"
+              :description="t('勾选后随设置保存；现阶段不会拦截任何公网订阅转换或现有后台接口。')"
             />
           </div>
         </section>
@@ -783,6 +920,63 @@ function openVerifyPage() {
 
 .st-star-note--warn {
   color: var(--st-warn);
+}
+
+.st-star-option-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--st-border);
+  background: color-mix(in srgb, var(--st-text) 2%, transparent);
+}
+
+.st-star-option-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--st-text);
+}
+
+.st-star-option-desc {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--st-muted);
+}
+
+.st-star-feature-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.st-star-feature-key {
+  font-family: var(--st-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: 6px;
+  color: var(--st-muted);
+  background: color-mix(in srgb, var(--st-text) 6%, transparent);
+}
+
+.st-star-feature--removable {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.st-star-feature--removable:hover {
+  border-color: var(--st-danger, #ef4444);
+  color: var(--st-danger, #ef4444);
 }
 
 .st-star-features {
