@@ -3,7 +3,6 @@ import { localeTag, t } from "@shared/i18n";
 import type { BackendListResponse, BackendView, DashboardStats } from "@shared/types";
 import { Activity, Gauge, Globe, Lock, RefreshCw, Server, ShieldBan, Users } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, watch } from "vue";
-import { api } from "../api";
 import { branding } from "../branding";
 import {
   isMaskedUrl,
@@ -34,22 +33,14 @@ const emit = defineEmits<{
   manageConverters: [];
 }>();
 
-const { isStarVerified, requestOpenStarVerify } = useStarStatus();
+const { unlockSubscriptionUrls } = useStarStatus();
 
 function handleMaskRefresh() {
   emit("refresh");
 }
 
 function unlockFromOverview() {
-  requestOpenStarVerify(() => {
-    void api
-      .setSubscriptionUrlMask(false)
-      .then(() => {
-        emit("notify", t("已关闭订阅地址脱敏，现在可查看完整地址"), "ok");
-        emit("refresh");
-      })
-      .catch(() => {});
-  });
+  void unlockSubscriptionUrls((msg, tone) => emit("notify", msg, tone));
 }
 
 function handleRankClick(group: { key: string; filter: (value: string) => { ip?: string; domain?: string; subId?: string; target?: string } }, value: string) {
@@ -417,12 +408,12 @@ const rankingGroups = computed(() => {
               <span>{{ t("拉黑") }}</span>
             </UiButton>
             <UiButton
-              v-else-if="!isStarVerified"
+              v-else
               variant="quiet"
               size="sm"
               class="!h-7 !px-2 shrink-0"
-              :title="t('验证 Star 解锁')"
-              :aria-label="t('验证 Star 解锁')"
+              :title="t('解锁')"
+              :aria-label="t('解锁')"
               @click="unlockFromOverview"
             >
               <Lock class="h-3.5 w-3.5" />

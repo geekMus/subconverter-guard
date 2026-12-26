@@ -44,10 +44,10 @@ const emit = defineEmits<{
 }>();
 
 const { isCopied, markCopied } = useCopyFeedback();
-const { isStarVerified, requestOpenStarVerify } = useStarStatus();
+const { unlockSubscriptionUrls } = useStarStatus();
 
 function unlockMasked() {
-  requestOpenStarVerify();
+  void unlockSubscriptionUrls((msg, tone) => emit("notify", msg, tone));
 }
 
 function subIdCopyKey(id: string): string {
@@ -311,11 +311,11 @@ async function copyText(text: string, label = "", key = "") {
               <span>{{ t("拉黑") }}</span>
             </button>
             <button
-              v-else-if="!isStarVerified"
+              v-else
               type="button"
               class="log-text-btn"
-              :title="t('验证 Star 解锁')"
-              :aria-label="t('验证 Star 解锁')"
+              :title="t('解锁')"
+              :aria-label="t('解锁')"
               @click="unlockMasked"
             >
               <Lock class="h-3.5 w-3.5" />
@@ -362,10 +362,10 @@ async function copyText(text: string, label = "", key = "") {
               {{ t("加入黑名单") }}
             </button>
             <button
-              v-else-if="!isStarVerified"
+              v-else
               type="button"
               class="log-text-btn"
-              :title="t('验证 Star 解锁')"
+              :title="t('解锁')"
               @click="unlockMasked"
             >
               <Lock class="h-3.5 w-3.5" />

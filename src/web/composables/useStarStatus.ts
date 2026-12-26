@@ -1,3 +1,4 @@
+import { t } from "@shared/i18n";
 import type { StarGateStatus } from "@shared/types";
 import { computed, ref } from "vue";
 import { api } from "../api";
@@ -82,6 +83,29 @@ export function clearAfterVerifyCallback() {
   pendingAfterVerify = null;
 }
 
+export async function unlockSubscriptionUrls(
+  notify?: (msg: string, tone?: "ok" | "err") => void,
+): Promise<void> {
+  const doUnmask = async () => {
+    try {
+      const res = await api.setSubscriptionUrlMask(false);
+      applyMaskState(res.masked, res.effectiveMasked);
+      if (!res.effectiveMasked) {
+        notify?.(t("已关闭订阅地址脱敏，现在可查看完整地址"), "ok");
+      }
+    } catch (err) {
+      notify?.(err instanceof Error ? err.message : t("操作失败"), "err");
+    }
+  };
+  if (isStarVerified.value) {
+    await doUnmask();
+    return;
+  }
+  requestOpenStarVerify(() => {
+    void doUnmask();
+  });
+}
+
 export function useStarStatus() {
   return {
     starStatus,
@@ -92,5 +116,6 @@ export function useStarStatus() {
     setStarStatus,
     applyMaskState,
     requestOpenStarVerify,
+    unlockSubscriptionUrls,
   };
 }

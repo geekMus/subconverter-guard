@@ -37,17 +37,10 @@ const emit = defineEmits<{
 }>();
 
 const { isCopied, markCopied } = useCopyFeedback();
-const { isStarVerified, requestOpenStarVerify } = useStarStatus();
+const { unlockSubscriptionUrls } = useStarStatus();
 
 function unlockMaskedUrls() {
-  requestOpenStarVerify(() => {
-    void api
-      .setSubscriptionUrlMask(false)
-      .then(() => {
-        emit("notify", t("已关闭订阅地址脱敏，现在可查看完整地址"), "ok");
-      })
-      .catch(() => {});
-  });
+  void unlockSubscriptionUrls((msg, tone) => emit("notify", msg, tone));
 }
 
 const detailItem = ref<SubscriptionInsight | null>(null);
@@ -343,10 +336,35 @@ function clearDetailData() {
   detailLogsLoading.value = false;
 }
 
-function handleDetailMaskRefresh() {
-  if (!props.open) return;
-  if (detailItem.value) {
-    loadDetail(detailItem.value);
+async function handleDetailMaskRefresh() {
+  if (!props.open || !detailItem.value) return;
+  const prev = detailItem.value;
+  const activeLogId = detailActiveId.value || prev.latestLogId;
+  const seq = ++resolveSeq;
+  try {
+    const list = await api.subscriptions(24 * 30, 500);
+    if (seq !== resolveSeq || !props.open) return;
+    const refreshed =
+      list.find((entry) => prev.latestLogId > 0 && entry.latestLogId === prev.latestLogId) ??
+      list.find((entry) => matchesSubscription(entry, prev.key)) ??
+      (props.subscriptionKey ? list.find((entry) => matchesSubscription(entry, props.subscriptionKey!)) : undefined) ??
+      list.find(
+        (entry) =>
+          entry.domains[0] &&
+          entry.domains[0] === prev.domains[0] &&
+          entry.requests === prev.requests &&
+          entry.subUrls.length === prev.subUrls.length,
+      );
+    if (refreshed) {
+      loadDetail(refreshed);
+      return;
+    }
+  } catch {
+    // Fall through to refresh the active log detail below.
+  }
+  if (seq !== resolveSeq || !props.open) return;
+  if (activeLogId) {
+    loadDetail(prev);
   }
 }
 
@@ -569,13 +587,13 @@ function onClosed() {
                 <ShieldBan class="h-3 w-3" /> {{ t("加入黑名单") }}
               </UiButton>
               <UiButton
-                v-else-if="!isStarVerified"
+                v-else
                 @click="unlockMaskedUrls"
                 variant="ghost"
                 size="sm"
                 class="h-7 px-2 text-[0.72rem]"
               >
-                <Lock class="h-3 w-3" /> {{ t("验证 Star 解锁完整地址") }}
+                <Lock class="h-3 w-3" /> {{ t("解锁") }}
               </UiButton>
             </div>
           </div>

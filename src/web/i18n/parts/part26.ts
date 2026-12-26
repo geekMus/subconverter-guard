@@ -200,10 +200,6 @@ export const part26: Record<string, string> = {
     "Subscription URL masking is currently on (domains preserved); you can disable it under System → Security & Maintenance.",
   "订阅地址默认已打码（仅保留域名），完成 GitHub Star 验证后可关闭脱敏查看完整地址。":
     "Subscription URLs are masked by default (domains preserved). Verify your GitHub Star to disable masking and view full URLs.",
-  "验证 Star 解锁":
-    "Verify Star to unlock",
-  "验证 Star 解锁完整地址":
-    "Verify Star to view full URL",
   "操作失败":
     "Action failed",
   "订阅 ID 已脱敏，验证 Star 后可按 ID 筛选":

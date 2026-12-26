@@ -33,22 +33,14 @@ const emit = defineEmits<{
 }>();
 
 const { isCopied, markCopied } = useCopyFeedback();
-const { subscriptionUrlsMasked, isStarVerified, requestOpenStarVerify } = useStarStatus();
+const { subscriptionUrlsMasked, isStarVerified, unlockSubscriptionUrls } = useStarStatus();
 
 function handleMaskRefresh() {
   void load();
 }
 
 function unlockFromSubscriptions() {
-  requestOpenStarVerify(() => {
-    void api
-      .setSubscriptionUrlMask(false)
-      .then(() => {
-        emit("notify", t("已关闭订阅地址脱敏，现在可查看完整地址"), "ok");
-        void load();
-      })
-      .catch(() => {});
-  });
+  void unlockSubscriptionUrls((msg, tone) => emit("notify", msg, tone));
 }
 
 const items = ref<SubscriptionInsight[]>([]);
@@ -380,7 +372,23 @@ async function load() {
   loading.value = true;
   try {
     const result = await api.subscriptions(hours.value, SUBSCRIPTION_LIMIT);
-    if (seq === loadSeq) items.value = result;
+    if (seq === loadSeq) {
+      items.value = result;
+      if (urlDialogOpen.value && urlDialogItem.value) {
+        const prev = urlDialogItem.value;
+        const refreshed =
+          result.find((entry) => prev.latestLogId > 0 && entry.latestLogId === prev.latestLogId) ??
+          result.find((entry) => entry.key === prev.key) ??
+          result.find(
+            (entry) =>
+              entry.domains[0] &&
+              entry.domains[0] === prev.domains[0] &&
+              entry.requests === prev.requests &&
+              entry.subUrls.length === prev.subUrls.length,
+          );
+        if (refreshed) urlDialogItem.value = refreshed;
+      }
+    }
   } catch (err) {
     if (seq === loadSeq) {
       emit(
@@ -470,8 +478,8 @@ onBeforeUnmount(() => {
           }}
         </span>
       </div>
-      <UiButton v-if="!isStarVerified" variant="primary" size="sm" class="st-mask-banner__btn" @click="unlockFromSubscriptions">
-        {{ t("验证 Star 解锁") }}
+      <UiButton variant="primary" size="sm" class="st-mask-banner__btn" @click="unlockFromSubscriptions">
+        {{ t("解锁") }}
       </UiButton>
     </div>
 
@@ -736,13 +744,13 @@ onBeforeUnmount(() => {
               <ShieldBan class="h-3 w-3" /> {{ t("加入黑名单") }}
             </UiButton>
             <UiButton
-              v-else-if="!isStarVerified"
+              v-else
               @click="unlockFromSubscriptions"
               variant="ghost"
               size="sm"
               class="h-7 px-2 text-[0.72rem]"
             >
-              <Lock class="h-3 w-3" /> {{ t("验证 Star 解锁完整地址") }}
+              <Lock class="h-3 w-3" /> {{ t("解锁") }}
             </UiButton>
           </div>
         </div>
