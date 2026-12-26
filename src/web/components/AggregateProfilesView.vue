@@ -56,7 +56,6 @@ const publicBaseUrl = ref("");
 const remoteConfigs = ref<RemoteConfigItem[]>([]);
 const loading = ref(true);
 const ready = ref(false);
-const refreshing = ref(false);
 
 const refreshingProfileIds = reactive(new Set<number>());
 const togglingProfileIds = reactive(new Set<number>());
@@ -210,16 +209,6 @@ async function load() {
   } finally {
     loading.value = false;
     ready.value = true;
-  }
-}
-
-async function reload() {
-  if (refreshing.value) return;
-  refreshing.value = true;
-  try {
-    await load();
-  } finally {
-    refreshing.value = false;
   }
 }
 
@@ -567,11 +556,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </section>
-        <div class="st-conv-top-actions">
-          <UiButton :disabled="refreshing" variant="quiet" size="sm" @click="reload">
-            <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': refreshing }" />
-            {{ t("刷新") }}
-          </UiButton>
+        <div v-if="profiles.length > 0" class="st-conv-top-actions">
           <UiButton variant="primary" size="sm" @click="openCreate">
             <Plus class="h-3.5 w-3.5" />
             {{ t("新建分组") }}
@@ -669,10 +654,7 @@ onBeforeUnmount(() => {
                 </span>
                 <div class="min-w-0">
                   <h3 class="truncate font-display text-[0.98rem] font-semibold text-ink">{{ profile.name }}</h3>
-                  <p v-if="profile.description" class="truncate text-[11.5px] text-ink-3" :title="profile.description">
-                    {{ profile.description }}
-                  </p>
-                  <p v-else class="text-[11.5px] text-ink-3">
+                  <p class="text-[11.5px] text-ink-3">
                     {{ t("{sources} 个订阅源 · 拉取 {count} 次", { sources: profile.sourceIds.length, count: profile.accessCount }) }}
                   </p>
                 </div>
@@ -685,6 +667,10 @@ onBeforeUnmount(() => {
               />
             </div>
 
+            <p v-if="profile.description" class="mt-2 truncate text-[11.5px] text-ink-2" :title="profile.description">
+              {{ profile.description }}
+            </p>
+
             <!-- Hero metric row -->
             <div class="mt-3.5 flex flex-wrap items-center justify-between gap-2">
               <button
@@ -693,17 +679,15 @@ onBeforeUnmount(() => {
                 :title="t('点击查看节点')"
                 @click="openNodes(profile)"
               >
-                <span class="mono text-[1.25rem] font-bold leading-none text-ink">{{ profile.nodeCount }}</span>
-                <span class="text-[11.5px] text-ink-3">{{ t("节点") }}</span>
+                <Server class="h-3.5 w-3.5 shrink-0 text-brand-text" />
+                <span class="mono text-[1.15rem] font-bold leading-none text-ink">{{ profile.nodeCount }}</span>
+                <span class="text-[11.5px] font-medium text-ink-2">{{ t("节点") }}</span>
                 <ChevronRight class="h-3.5 w-3.5 text-ink-3" />
               </button>
               <div class="flex flex-wrap items-center gap-1">
                 <el-tag v-if="profile.prefixSourceName" class="st-pill st-pill--compact">{{ t("前缀") }}</el-tag>
                 <el-tag v-if="profile.dedupNodes" class="st-pill st-pill--compact st-pill--accent">{{ t("去重") }}</el-tag>
                 <el-tag v-if="nodeSortLabel(profile.nodeSort)" class="st-pill st-pill--compact">{{ nodeSortLabel(profile.nodeSort) }}</el-tag>
-                <span v-if="profile.description" class="text-[11px] text-ink-3">
-                  {{ t("拉取 {count}", { count: profile.accessCount }) }}
-                </span>
               </div>
             </div>
 
@@ -760,22 +744,17 @@ onBeforeUnmount(() => {
               >
                 <Check v-if="isCopied(`agg-quick:${profile.id}`)" class="h-3.5 w-3.5" />
                 <Copy v-else class="h-3.5 w-3.5" />
-                <span>{{ isCopied(`agg-quick:${profile.id}`) ? t("已复制") : t("复制") }}</span>
               </button>
             </div>
           </div>
 
           <!-- Separated subtle footer -->
           <footer class="st-agg-card__foot">
-            <div class="flex flex-wrap items-center gap-1.5">
-              <UiButton variant="primary" size="sm" @click="openExport(profile)">
-                <Share2 class="h-3.5 w-3.5" />
-                {{ t("导出订阅") }}
-              </UiButton>
-              <UiButton variant="quiet" size="sm" @click="openNodes(profile)">
-                <Server class="h-3.5 w-3.5" />
-                {{ t("节点") }}
-              </UiButton>
+            <UiButton variant="primary" size="sm" @click="openExport(profile)">
+              <Share2 class="h-3.5 w-3.5" />
+              {{ t("导出订阅") }}
+            </UiButton>
+            <div class="flex items-center gap-0.5">
               <el-button
                 text
                 class="st-el-icon-btn"
@@ -786,8 +765,6 @@ onBeforeUnmount(() => {
               >
                 <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': refreshingProfileIds.has(profile.id) }" />
               </el-button>
-            </div>
-            <div class="flex items-center gap-0.5">
               <el-button
                 text
                 class="st-el-icon-btn"
@@ -1138,19 +1115,27 @@ onBeforeUnmount(() => {
 }
 .st-agg-node-btn {
   display: inline-flex;
-  align-items: baseline;
-  gap: 5px;
-  padding: 4px 8px 4px 6px;
-  margin-left: -6px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 9px 4px 10px;
+  border: 1px solid var(--st-line);
+  border-radius: 9px;
+  background: var(--st-bg-soft);
   cursor: pointer;
-  transition: background-color var(--st-t-fast) var(--st-ease);
+  transition:
+    border-color var(--st-t-fast) var(--st-ease),
+    background-color var(--st-t-fast) var(--st-ease);
 }
 @media (hover: hover) and (pointer: fine) {
   .st-agg-node-btn:hover {
-    background: var(--st-bg-soft);
+    border-color: var(--st-brand-line);
+    background: var(--st-brand-soft);
+  }
+}
+@media (max-width: 639px) {
+  .st-agg-node-btn {
+    min-height: 36px;
   }
 }
 .st-agg-region-chip {
@@ -1200,15 +1185,13 @@ onBeforeUnmount(() => {
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 4px;
-  height: 26px;
-  padding: 0 8px;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
   border: 1px solid var(--st-line);
   border-radius: 6px;
   background: var(--st-bg);
   color: var(--st-ink-2);
-  font-size: 11.5px;
-  font-weight: 550;
   cursor: pointer;
   transition:
     border-color var(--st-t-fast) var(--st-ease),
@@ -1228,7 +1211,8 @@ onBeforeUnmount(() => {
 }
 @media (max-width: 639px) {
   .st-agg-copy-btn {
-    height: 30px;
+    width: 34px;
+    height: 34px;
   }
 }
 </style>

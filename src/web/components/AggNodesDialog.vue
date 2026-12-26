@@ -494,10 +494,6 @@ async function copyNode(node: AggNodeItem) {
     </div>
 
     <template #footer>
-      <UiButton variant="quiet" size="sm" :disabled="loading" @click="load">
-        <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
-        {{ t("刷新") }}
-      </UiButton>
       <UiButton variant="quiet" size="sm" @click="emit('update:open', false)">{{ t("关闭") }}</UiButton>
     </template>
   </UiDialog>

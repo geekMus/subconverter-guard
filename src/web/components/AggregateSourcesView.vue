@@ -702,11 +702,11 @@ onBeforeUnmount(() => {
             <div class="st-stat-cell">
               <p class="st-stat-label">{{ t("异常源") }}</p>
               <p class="st-stat-value" :class="summary.errors > 0 ? 'text-danger' : ''">{{ summary.errors }}</p>
-              <p class="st-stat-meta">{{ batchRefreshing ? t("并发刷新中") : t("可并发重试") }}</p>
+              <p class="st-stat-meta">{{ t("可并发重试") }}</p>
             </div>
           </div>
         </section>
-        <div class="st-conv-top-actions">
+        <div v-if="items.length > 0" class="st-conv-top-actions">
           <UiButton
             :disabled="batchRefreshing || summary.enabled === 0"
             variant="quiet"
@@ -714,11 +714,7 @@ onBeforeUnmount(() => {
             @click="refreshAll"
           >
             <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': batchRefreshing }" />
-            {{
-              batchRefreshing
-                ? t("刷新 {done}/{total}", { done: batchProgress.done, total: batchProgress.total })
-                : t("刷新全部")
-            }}
+            {{ batchRefreshing ? t("刷新中") : t("刷新全部") }}
           </UiButton>
           <UiButton variant="quiet" size="sm" @click="openImport">
             <Upload class="h-3.5 w-3.5" />
@@ -849,8 +845,9 @@ onBeforeUnmount(() => {
                 :title="t('点击查看节点')"
                 @click="openNodes(item)"
               >
-                <span class="mono text-[1.25rem] font-bold leading-none text-ink">{{ item.nodeCount }}</span>
-                <span class="text-[11.5px] text-ink-3">{{ t("节点") }}</span>
+                <Server class="h-3.5 w-3.5 shrink-0 text-brand-text" />
+                <span class="mono text-[1.15rem] font-bold leading-none text-ink">{{ item.nodeCount }}</span>
+                <span class="text-[11.5px] font-medium text-ink-2">{{ t("节点") }}</span>
                 <ChevronRight class="h-3.5 w-3.5 text-ink-3" />
               </button>
               <el-tag
@@ -900,21 +897,15 @@ onBeforeUnmount(() => {
 
           <!-- Separated subtle footer -->
           <footer class="st-agg-card__foot">
-            <div class="flex items-center gap-1.5">
-              <UiButton variant="quiet" size="sm" @click="openNodes(item)">
-                <Server class="h-3.5 w-3.5" />
-                {{ t("查看节点") }}
-              </UiButton>
-              <UiButton
-                variant="quiet"
-                size="sm"
-                :disabled="refreshingIds.has(item.id)"
-                @click="refreshOne(item)"
-              >
-                <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': refreshingIds.has(item.id) }" />
-                {{ refreshingIds.has(item.id) ? t("刷新中") : t("刷新") }}
-              </UiButton>
-            </div>
+            <UiButton
+              variant="quiet"
+              size="sm"
+              :disabled="refreshingIds.has(item.id)"
+              @click="refreshOne(item)"
+            >
+              <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': refreshingIds.has(item.id) }" />
+              {{ t("刷新") }}
+            </UiButton>
             <div class="flex items-center gap-1">
               <el-button
                 text
@@ -1219,19 +1210,27 @@ onBeforeUnmount(() => {
 }
 .st-agg-node-btn {
   display: inline-flex;
-  align-items: baseline;
-  gap: 5px;
-  padding: 4px 8px 4px 6px;
-  margin-left: -6px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 9px 4px 10px;
+  border: 1px solid var(--st-line);
+  border-radius: 9px;
+  background: var(--st-bg-soft);
   cursor: pointer;
-  transition: background-color var(--st-t-fast) var(--st-ease);
+  transition:
+    border-color var(--st-t-fast) var(--st-ease),
+    background-color var(--st-t-fast) var(--st-ease);
 }
 @media (hover: hover) and (pointer: fine) {
   .st-agg-node-btn:hover {
-    background: var(--st-bg-soft);
+    border-color: var(--st-brand-line);
+    background: var(--st-brand-soft);
+  }
+}
+@media (max-width: 639px) {
+  .st-agg-node-btn {
+    min-height: 36px;
   }
 }
 .st-agg-meter {
