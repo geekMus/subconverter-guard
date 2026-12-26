@@ -2,6 +2,7 @@
 import { t } from "@shared/i18n";
 import type { AggProfileView, AggSourceInput, AggSourceView } from "@shared/types";
 import {
+  ChevronRight,
   Clock,
   Lock,
   Pencil,
@@ -21,6 +22,7 @@ import AggNodesDialog from "./AggNodesDialog.vue";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import UiButton from "./ui/UiButton.vue";
+import UiCollapse from "./ui/UiCollapse.vue";
 import UiDialog from "./ui/UiDialog.vue";
 import UiPageLoading from "./ui/UiPageLoading.vue";
 import UiSegmented from "./ui/UiSegmented.vue";
@@ -123,6 +125,11 @@ const summary = computed(() => {
   };
 });
 
+const batchPercent = computed(() => {
+  if (batchProgress.total <= 0) return 0;
+  return Math.min(100, Math.round((batchProgress.done / batchProgress.total) * 100));
+});
+
 const statusOptions = computed(() => [
   { label: t("全部"), value: "all" },
   { label: t("正常"), value: "ok" },
@@ -169,6 +176,14 @@ const filteredItems = computed(() => {
   return sorted;
 });
 
+function formatCompactInterval(minutes: number): string {
+  const safe = Number.isFinite(minutes) && minutes > 0 ? Math.round(minutes) : 360;
+  if (safe >= 60 && safe % 60 === 0) {
+    return `${safe / 60}h`;
+  }
+  return `${safe}m`;
+}
+
 function formatIntervalDuration(minutes: number): string {
   const safe = Number.isFinite(minutes) && minutes > 0 ? Math.round(minutes) : 360;
   if (safe >= 60 && safe % 60 === 0) {
@@ -179,15 +194,14 @@ function formatIntervalDuration(minutes: number): string {
 
 const defaultIntervalLabel = computed(() => formatIntervalDuration(defaultRefreshMinutes.value));
 
-function refreshIntervalText(item: AggSourceView): string {
-  if (item.refreshIntervalMinutes > 0) {
-    return t("每 {interval}（自定义）", {
-      interval: formatIntervalDuration(item.refreshIntervalMinutes),
-    });
-  }
-  return t("每 {interval}（默认）", {
-    interval: formatIntervalDuration(defaultRefreshMinutes.value),
-  });
+function metaLineText(item: AggSourceView): string {
+  const parts: string[] = [];
+  parts.push(item.lastFetchAt ? formatTime(item.lastFetchAt) : t("未刷新"));
+  const mins = item.refreshIntervalMinutes > 0 ? item.refreshIntervalMinutes : defaultRefreshMinutes.value;
+  parts.push(t("每 {interval}", { interval: formatCompactInterval(mins) }));
+  const refs = profileRefCountMap.value.get(item.id) ?? 0;
+  if (refs > 0) parts.push(t("被 {count} 个分组引用", { count: refs }));
+  return parts.join(" · ");
 }
 
 function parseRefreshMinutes(raw: string): { ok: true; minutes: number } | { ok: false; error: string } {
@@ -493,16 +507,42 @@ async function toggleEnabled(item: AggSourceView, nextEnabled: boolean) {
   }
 }
 
-function statusMeta(item: AggSourceView): { label: string; className: string } {
-  if (refreshingIds.has(item.id)) return { label: t("刷新中"), className: "st-pill--accent" };
-  if (!item.enabled) return { label: t("已停用"), className: "" };
-  if (item.lastStatus === "error") return { label: t("抓取失败"), className: "st-pill--danger" };
-  if (item.lastStatus === "ok") return { label: t("正常"), className: "st-pill--ok" };
-  return { label: t("未刷新"), className: "st-pill--warn" };
+function cardToneClass(item: AggSourceView): string {
+  if (refreshingIds.has(item.id)) return "is-syncing";
+  if (!item.enabled) return "is-disabled";
+  if (item.lastStatus === "error") return "is-error";
+  if (item.lastStatus === "ok") return "is-ok";
+  return "is-pending";
+}
+
+function rightBadge(item: AggSourceView): { label: string; className: string; title: string } {
+  if (refreshingIds.has(item.id)) {
+    return { label: t("刷新中"), className: "st-pill--accent", title: "" };
+  }
+  if (!item.enabled) {
+    return { label: t("已停用"), className: "", title: "" };
+  }
+  if (item.lastStatus === "error") {
+    return { label: t("抓取失败"), className: "st-pill--danger", title: item.lastError };
+  }
+  if (item.expireAt != null && item.expireAt > 0) {
+    const ms = item.expireAt * 1000;
+    const diff = ms - Date.now();
+    const title = formatFullTime(ms);
+    if (diff <= 0) return { label: t("已过期"), className: "st-pill--danger", title };
+    if (diff < 86_400_000) return { label: t("不足 1 天"), className: "st-pill--warn", title };
+    const days = Math.ceil(diff / 86_400_000);
+    if (days <= 7) return { label: t("{count} 天后到期", { count: days }), className: "st-pill--warn", title };
+    return { label: t("剩余 {count} 天", { count: days }), className: "st-pill--ok", title };
+  }
+  if (item.lastStatus === "ok") {
+    return { label: t("正常"), className: "st-pill--ok", title: "" };
+  }
+  return { label: t("待抓取"), className: "st-pill--warn", title: "" };
 }
 
 function trafficText(item: AggSourceView): string {
-  if (item.total == null || item.total <= 0) return t("未提供流量信息");
+  if (item.total == null || item.total <= 0) return "";
   const used = (item.upload ?? 0) + (item.download ?? 0);
   return `${formatBytes(used)} / ${formatBytes(item.total)}`;
 }
@@ -510,27 +550,13 @@ function trafficText(item: AggSourceView): string {
 function trafficRemaining(item: AggSourceView): string | null {
   if (item.total == null || item.total <= 0) return null;
   const used = (item.upload ?? 0) + (item.download ?? 0);
-  return t("剩余 {size}", { size: formatBytes(Math.max(0, item.total - used)) });
+  return formatBytes(Math.max(0, item.total - used));
 }
 
 function trafficPercent(item: AggSourceView): number | null {
   if (item.total == null || item.total <= 0) return null;
   const used = (item.upload ?? 0) + (item.download ?? 0);
   return Math.min(100, Math.round((used / item.total) * 100));
-}
-
-function expireBadge(item: AggSourceView): { label: string; className: string; title: string } {
-  if (item.expireAt == null || item.expireAt <= 0) {
-    return { label: t("到期未知"), className: "", title: "" };
-  }
-  const ms = item.expireAt * 1000;
-  const diff = ms - Date.now();
-  const title = formatFullTime(ms);
-  if (diff <= 0) return { label: t("已过期"), className: "st-pill--danger", title };
-  if (diff < 86_400_000) return { label: t("不足 1 天"), className: "st-pill--warn", title };
-  const days = Math.ceil(diff / 86_400_000);
-  if (days <= 7) return { label: t("{count} 天后到期", { count: days }), className: "st-pill--warn", title };
-  return { label: t("剩余 {count} 天", { count: days }), className: "st-pill--ok", title };
 }
 
 async function refreshOne(item: AggSourceView, quiet = false): Promise<boolean> {
@@ -652,25 +678,35 @@ onBeforeUnmount(() => {
   <div class="st-page">
     <UiPageLoading v-if="!ready" :label="t('正在加载订阅源...')" />
     <template v-else>
-      <section class="st-card st-page-intro">
-        <div class="st-card-head-main st-page-intro-main">
-          <span class="st-head-icon st-head-icon--blue"><Rss class="h-3.5 w-3.5" /></span>
-          <div class="min-w-0">
-            <h2 class="st-card-title">{{ t("订阅源") }}</h2>
-            <p class="st-card-meta">
-              {{ t("管理上游订阅并支持并发刷新与节点预览，默认每 {interval} 自动更新。", { interval: defaultIntervalLabel }) }}
-            </p>
+      <!-- Integrated top bar: KPI + 3 focused actions -->
+      <div class="st-conv-top">
+        <section class="st-card st-stats-card" :aria-label="t('订阅源统计')">
+          <div class="st-stats-grid">
+            <div class="st-stat-cell">
+              <p class="st-stat-label">{{ t("订阅源") }}</p>
+              <p class="st-stat-value">
+                {{ summary.enabled }} <span class="st-stat-value__unit">/ {{ summary.total }}</span>
+              </p>
+              <p class="st-stat-meta">{{ t("已启用 / 总计") }}</p>
+            </div>
+            <div class="st-stat-cell">
+              <p class="st-stat-label">{{ t("可用节点") }}</p>
+              <p class="st-stat-value">{{ summary.nodes }}</p>
+              <p class="st-stat-meta">{{ t("已启用源合计") }}</p>
+            </div>
+            <div class="st-stat-cell">
+              <p class="st-stat-label">{{ t("总剩余流量") }}</p>
+              <p class="st-stat-value st-stat-value--compact">{{ summary.remaining }}</p>
+              <p class="st-stat-meta">{{ t("已统计启用源") }}</p>
+            </div>
+            <div class="st-stat-cell">
+              <p class="st-stat-label">{{ t("异常源") }}</p>
+              <p class="st-stat-value" :class="summary.errors > 0 ? 'text-danger' : ''">{{ summary.errors }}</p>
+              <p class="st-stat-meta">{{ batchRefreshing ? t("并发刷新中") : t("可并发重试") }}</p>
+            </div>
           </div>
-        </div>
-        <div class="st-page-intro-actions">
-          <UiButton variant="quiet" size="sm" @click="openDefaultSettings">
-            <Clock class="h-3.5 w-3.5" />
-            {{ t("默认间隔") }}
-          </UiButton>
-          <UiButton variant="quiet" size="sm" @click="openImport">
-            <Upload class="h-3.5 w-3.5" />
-            {{ t("批量导入") }}
-          </UiButton>
+        </section>
+        <div class="st-conv-top-actions">
           <UiButton
             :disabled="batchRefreshing || summary.enabled === 0"
             variant="quiet"
@@ -684,62 +720,60 @@ onBeforeUnmount(() => {
                 : t("刷新全部")
             }}
           </UiButton>
+          <UiButton variant="quiet" size="sm" @click="openImport">
+            <Upload class="h-3.5 w-3.5" />
+            {{ t("批量导入") }}
+          </UiButton>
           <UiButton variant="primary" size="sm" @click="openCreate">
             <Plus class="h-3.5 w-3.5" />
             {{ t("添加订阅源") }}
           </UiButton>
         </div>
+      </div>
+
+      <!-- Compact filter & sort bar -->
+      <section v-if="items.length > 0" class="st-agg-toolbar">
+        <div class="min-w-[180px] flex-1">
+          <el-input
+            v-model="search"
+            clearable
+            :placeholder="t('搜索名称、域名或备注')"
+            :aria-label="t('搜索订阅源')"
+          >
+            <template #prefix>
+              <Search class="h-3.5 w-3.5 text-ink-3" />
+            </template>
+          </el-input>
+        </div>
+        <div class="st-seg-scroll">
+          <UiSegmented v-model="statusFilter" :options="statusOptions" />
+        </div>
+        <div class="w-[140px] shrink-0">
+          <UiSelect v-model="sortMode" :options="sortOptions" :aria-label="t('排序方式')" />
+        </div>
+        <UiButton variant="ghost" size="sm" class="shrink-0" @click="openDefaultSettings">
+          <Clock class="h-3.5 w-3.5 text-ink-3" />
+          {{ t("默认 {interval}", { interval: formatCompactInterval(defaultRefreshMinutes) }) }}
+        </UiButton>
       </section>
 
-      <section class="st-card st-stats-card" :aria-label="t('订阅源统计')">
-        <div class="st-stats-grid">
-          <div class="st-stat-cell">
-            <p class="st-stat-label">{{ t("订阅源") }}</p>
-            <p class="st-stat-value">
-              {{ summary.enabled }} <span class="st-stat-value__unit">/ {{ summary.total }}</span>
-            </p>
-            <p class="st-stat-meta">{{ t("已启用 / 总计") }}</p>
+      <!-- Live concurrent refresh progress strip -->
+      <UiCollapse :open="batchRefreshing">
+        <div class="st-agg-progress-bar">
+          <div class="flex items-center justify-between gap-2 text-[11.5px] text-ink-2">
+            <span class="inline-flex items-center gap-1.5 font-medium text-ink">
+              <RefreshCw class="h-3 w-3 animate-spin text-brand-text" />
+              {{ t("正在并发刷新 {done}/{total}", { done: batchProgress.done, total: batchProgress.total }) }}
+            </span>
+            <span class="mono text-ink-3">
+              {{ t("成功 {ok} · 失败 {failed}", { ok: batchProgress.ok, failed: batchProgress.failed }) }}
+            </span>
           </div>
-          <div class="st-stat-cell">
-            <p class="st-stat-label">{{ t("解析节点") }}</p>
-            <p class="st-stat-value">{{ summary.nodes }}</p>
-            <p class="st-stat-meta">{{ t("已启用源合计") }}</p>
-          </div>
-          <div class="st-stat-cell">
-            <p class="st-stat-label">{{ t("剩余流量") }}</p>
-            <p class="st-stat-value st-stat-value--compact">{{ summary.remaining }}</p>
-            <p class="st-stat-meta">{{ t("已统计启用源") }}</p>
-          </div>
-          <div class="st-stat-cell">
-            <p class="st-stat-label">{{ t("抓取异常") }}</p>
-            <p class="st-stat-value" :class="summary.errors > 0 ? 'text-danger' : ''">{{ summary.errors }}</p>
-            <p class="st-stat-meta">{{ batchRefreshing ? t("并发刷新中") : t("可并发重试") }}</p>
+          <div class="st-agg-progress-track">
+            <div class="st-agg-progress-fill" :style="{ width: batchPercent + '%' }" />
           </div>
         </div>
-      </section>
-
-      <section v-if="items.length > 0" class="st-card st-toolbar-card">
-        <div class="flex flex-wrap items-center gap-2.5">
-          <div class="min-w-[200px] flex-1">
-            <el-input
-              v-model="search"
-              clearable
-              :placeholder="t('搜索名称、域名、格式或备注')"
-              :aria-label="t('搜索订阅源')"
-            >
-              <template #prefix>
-                <Search class="h-3.5 w-3.5 text-ink-3" />
-              </template>
-            </el-input>
-          </div>
-          <div class="st-seg-scroll">
-            <UiSegmented v-model="statusFilter" :options="statusOptions" />
-          </div>
-          <div class="w-full sm:w-[150px]">
-            <UiSelect v-model="sortMode" :options="sortOptions" :aria-label="t('排序方式')" />
-          </div>
-        </div>
-      </section>
+      </UiCollapse>
 
       <UiPageLoading v-if="loading && items.length === 0" :label="t('正在读取订阅源...')" />
       <div v-else-if="items.length === 0" class="st-card">
@@ -776,30 +810,29 @@ onBeforeUnmount(() => {
         </EmptyState>
       </div>
 
+      <!-- MiSub-inspired clean cards -->
       <div v-else class="st-auto-grid">
         <article
           v-for="item in filteredItems"
           :key="item.id"
-          class="st-card flex flex-col p-4"
-          :class="{ 'opacity-75': !item.enabled }"
+          class="st-card st-agg-card"
+          :class="cardToneClass(item)"
         >
-          <div class="flex items-start justify-between gap-3">
-            <div class="flex min-w-0 items-start gap-2.5">
-              <span
-                class="st-head-icon mt-0.5"
-                :class="item.lastStatus === 'error' && item.enabled ? 'st-head-icon--rose' : item.enabled ? 'st-head-icon--blue' : 'st-head-icon--amber'"
-              >
-                <Rss class="h-3.5 w-3.5" />
-              </span>
-              <div class="min-w-0">
-                <h3 class="break-words font-display text-[0.98rem] font-semibold text-ink">{{ item.name }}</h3>
-                <p class="mono mt-0.5 truncate text-[11px] text-ink-3" :title="item.host">{{ item.host || t("未知域名") }}</p>
+          <div class="st-agg-card__body">
+            <!-- Header: Icon + Name/Format/Host + Inline Switch -->
+            <div class="flex items-start justify-between gap-3">
+              <div class="flex min-w-0 items-center gap-2.5">
+                <span class="st-agg-icon" :class="cardToneClass(item)">
+                  <Rss class="h-4 w-4" />
+                </span>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5">
+                    <h3 class="truncate font-display text-[0.98rem] font-semibold text-ink">{{ item.name }}</h3>
+                    <span v-if="item.format" class="st-agg-fmt">{{ item.format }}</span>
+                  </div>
+                  <p class="mono truncate text-[11px] text-ink-3" :title="item.host">{{ item.host || t("未知域名") }}</p>
+                </div>
               </div>
-            </div>
-            <div class="flex shrink-0 items-center gap-2">
-              <el-tag class="st-pill st-pill--dot" :class="statusMeta(item).className">
-                {{ statusMeta(item).label }}
-              </el-tag>
               <UiSwitch
                 :model-value="item.enabled"
                 :disabled="togglingIds.has(item.id)"
@@ -807,92 +840,102 @@ onBeforeUnmount(() => {
                 @update:model-value="(val) => toggleEnabled(item, Boolean(val))"
               />
             </div>
-          </div>
 
-          <p v-if="item.note" class="mt-2 line-clamp-2 text-[11.5px] leading-relaxed text-ink-2">{{ item.note }}</p>
-
-          <dl class="mt-3 grid grid-cols-3 gap-2 rounded-field border border-line bg-soft px-3 py-2.5 text-[11px]">
-            <button
-              type="button"
-              class="min-w-0 text-left transition-opacity hover:opacity-80"
-              :title="t('点击查看节点')"
-              @click="openNodes(item)"
-            >
-              <dt class="text-ink-3">{{ t("节点数") }}</dt>
-              <dd class="mono mt-0.5 truncate font-semibold text-brand-text">{{ item.nodeCount }}</dd>
-            </button>
-            <div class="min-w-0">
-              <dt class="text-ink-3">{{ t("格式") }}</dt>
-              <dd class="mono mt-0.5 truncate uppercase text-ink-2" :title="item.format">{{ item.format || "—" }}</dd>
-            </div>
-            <div class="min-w-0">
-              <dt class="text-ink-3">{{ t("最近刷新") }}</dt>
-              <dd class="mt-0.5 truncate text-ink-2" :title="item.lastFetchAt ? formatFullTime(item.lastFetchAt) : ''">
-                {{ item.lastFetchAt ? formatTime(item.lastFetchAt) : t("未刷新") }}
-              </dd>
-            </div>
-          </dl>
-
-          <div class="mt-2.5 space-y-1.5 text-[11.5px] text-ink-2">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="truncate">{{ trafficText(item) }}</span>
-              <span v-if="trafficRemaining(item)" class="mono text-[11px] text-ink-3">
-                {{ trafficRemaining(item) }} · {{ trafficPercent(item) }}%
-              </span>
-            </div>
-            <div v-if="trafficPercent(item) !== null" class="h-1.5 overflow-hidden rounded-full bg-line">
-              <div
-                class="h-full rounded-full transition-all duration-300"
-                :class="trafficPercent(item)! >= 90 ? 'bg-danger' : trafficPercent(item)! >= 70 ? 'bg-warn' : 'bg-brand'"
-                :style="{ width: trafficPercent(item) + '%' }"
-              />
-            </div>
-            <div class="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px] text-ink-3">
-              <el-tag
-                class="st-pill st-pill--compact"
-                :class="expireBadge(item).className"
-                :title="expireBadge(item).title"
+            <!-- Hero metric row: clickable node count + semantic status/expiry badge -->
+            <div class="mt-3.5 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                class="st-agg-node-btn"
+                :title="t('点击查看节点')"
+                @click="openNodes(item)"
               >
-                {{ expireBadge(item).label }}
-              </el-tag>
-              <el-tag class="st-pill st-pill--compact">{{ refreshIntervalText(item) }}</el-tag>
-              <el-tag v-if="profileRefCountMap.get(item.id)" class="st-pill st-pill--compact st-pill--accent">
-                {{ t("引用 {count}", { count: profileRefCountMap.get(item.id) ?? 0 }) }}
+                <span class="mono text-[1.25rem] font-bold leading-none text-ink">{{ item.nodeCount }}</span>
+                <span class="text-[11.5px] text-ink-3">{{ t("节点") }}</span>
+                <ChevronRight class="h-3.5 w-3.5 text-ink-3" />
+              </button>
+              <el-tag
+                class="st-pill st-pill--dot shrink-0"
+                :class="rightBadge(item).className"
+                :title="rightBadge(item).title"
+              >
+                {{ rightBadge(item).label }}
               </el-tag>
             </div>
-          </div>
 
-          <p
-            v-if="item.lastError"
-            class="mt-2.5 line-clamp-2 rounded-field bg-danger-soft px-2.5 py-1.5 text-[11px] leading-relaxed break-all text-danger"
-            :title="item.lastError"
-          >
-            {{ item.lastError }}
-          </p>
+            <!-- Traffic bar -->
+            <div v-if="trafficPercent(item) !== null" class="mt-3 space-y-1.5">
+              <div class="flex items-baseline justify-between gap-2 text-[11.5px]">
+                <span class="mono text-ink-3">{{ trafficText(item) }}</span>
+                <span class="font-medium text-ink">
+                  {{ t("剩余 {size}", { size: trafficRemaining(item) ?? "—" }) }}
+                </span>
+              </div>
+              <div class="st-agg-meter">
+                <div
+                  class="st-agg-meter__fill"
+                  :class="trafficPercent(item)! >= 90 ? 'is-danger' : trafficPercent(item)! >= 70 ? 'is-warn' : 'is-ok'"
+                  :style="{ width: trafficPercent(item) + '%' }"
+                />
+              </div>
+            </div>
+            <p v-else class="mt-3 text-[11.5px] text-ink-3">{{ t("未提供流量信息") }}</p>
 
-          <div class="mt-auto flex flex-wrap items-center gap-1.5 pt-3">
-            <UiButton variant="quiet" size="sm" @click="openNodes(item)">
-              <Server class="h-3 w-3" />
-              {{ t("查看节点") }}
-            </UiButton>
-            <UiButton
-              variant="quiet"
-              size="sm"
-              :disabled="refreshingIds.has(item.id)"
-              @click="refreshOne(item)"
+            <!-- Single-line quiet metadata -->
+            <p class="mt-2.5 truncate text-[11.5px] text-ink-3" :title="item.lastFetchAt ? formatFullTime(item.lastFetchAt) : ''">
+              {{ metaLineText(item) }}
+            </p>
+
+            <p v-if="item.note" class="mt-1.5 line-clamp-1 text-[11.5px] text-ink-2" :title="item.note">
+              {{ item.note }}
+            </p>
+
+            <p
+              v-if="item.lastError && item.enabled"
+              class="mt-2 line-clamp-2 rounded-field bg-danger-soft px-2.5 py-1.5 text-[11px] leading-relaxed break-all text-danger"
+              :title="item.lastError"
             >
-              <RefreshCw class="h-3 w-3" :class="{ 'animate-spin': refreshingIds.has(item.id) }" />
-              {{ refreshingIds.has(item.id) ? t("刷新中") : t("刷新") }}
-            </UiButton>
-            <UiButton variant="ghost" size="sm" @click="openEdit(item)">
-              <Pencil class="h-3 w-3" />
-              {{ t("编辑") }}
-            </UiButton>
-            <UiButton variant="ghost" size="sm" class="ml-auto text-danger hover:text-danger" @click="pendingDelete = item">
-              <Trash2 class="h-3 w-3" />
-              {{ t("删除") }}
-            </UiButton>
+              {{ item.lastError }}
+            </p>
           </div>
+
+          <!-- Separated subtle footer -->
+          <footer class="st-agg-card__foot">
+            <div class="flex items-center gap-1.5">
+              <UiButton variant="quiet" size="sm" @click="openNodes(item)">
+                <Server class="h-3.5 w-3.5" />
+                {{ t("查看节点") }}
+              </UiButton>
+              <UiButton
+                variant="quiet"
+                size="sm"
+                :disabled="refreshingIds.has(item.id)"
+                @click="refreshOne(item)"
+              >
+                <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': refreshingIds.has(item.id) }" />
+                {{ refreshingIds.has(item.id) ? t("刷新中") : t("刷新") }}
+              </UiButton>
+            </div>
+            <div class="flex items-center gap-1">
+              <el-button
+                text
+                class="st-el-icon-btn"
+                :title="t('编辑')"
+                :aria-label="t('编辑')"
+                @click="openEdit(item)"
+              >
+                <Pencil class="h-3.5 w-3.5" />
+              </el-button>
+              <el-button
+                text
+                class="st-el-icon-btn text-danger hover:text-danger"
+                :title="t('删除')"
+                :aria-label="t('删除')"
+                @click="pendingDelete = item"
+              >
+                <Trash2 class="h-3.5 w-3.5" />
+              </el-button>
+            </div>
+          </footer>
         </article>
       </div>
     </template>
@@ -1071,3 +1114,144 @@ onBeforeUnmount(() => {
     />
   </div>
 </template>
+
+<style scoped>
+.st-agg-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.st-agg-progress-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--st-brand-line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--st-brand-soft) 45%, var(--st-bg));
+}
+.st-agg-progress-track {
+  height: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--st-line);
+}
+.st-agg-progress-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--st-brand);
+  transition: width 220ms var(--st-ease);
+}
+.st-agg-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-top: 2px solid var(--st-line-2);
+  transition:
+    border-color var(--st-t-fast) var(--st-ease),
+    box-shadow var(--st-t-fast) var(--st-ease);
+}
+.st-agg-card.is-ok {
+  border-top-color: var(--st-ok);
+}
+.st-agg-card.is-error {
+  border-top-color: var(--st-danger);
+}
+.st-agg-card.is-syncing {
+  border-top-color: var(--st-brand);
+}
+.st-agg-card.is-pending {
+  border-top-color: var(--st-warn);
+}
+.st-agg-card.is-disabled {
+  opacity: 0.72;
+}
+.st-agg-card__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  padding: 16px 16px 12px;
+  min-width: 0;
+}
+.st-agg-card__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px 9px 14px;
+  border-top: 1px solid var(--st-line);
+  background: color-mix(in srgb, var(--st-bg-soft) 68%, var(--st-bg));
+}
+.st-agg-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--st-line);
+  border-radius: 10px;
+  background: var(--st-brand-soft);
+  color: var(--st-brand-text);
+}
+.st-agg-icon.is-error {
+  background: var(--st-danger-soft);
+  color: var(--st-danger);
+}
+.st-agg-icon.is-disabled {
+  background: var(--st-bg-soft);
+  color: var(--st-ink-3);
+}
+.st-agg-fmt {
+  flex: none;
+  padding: 1px 5px;
+  border: 1px solid var(--st-line);
+  border-radius: 5px;
+  background: var(--st-bg-soft);
+  color: var(--st-ink-3);
+  font-family: var(--st-font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+.st-agg-node-btn {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 4px 8px 4px 6px;
+  margin-left: -6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+  transition: background-color var(--st-t-fast) var(--st-ease);
+}
+@media (hover: hover) and (pointer: fine) {
+  .st-agg-node-btn:hover {
+    background: var(--st-bg-soft);
+  }
+}
+.st-agg-meter {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--st-bg-sink);
+}
+.st-agg-meter__fill {
+  height: 100%;
+  border-radius: inherit;
+  transition: width 300ms var(--st-ease);
+}
+.st-agg-meter__fill.is-ok {
+  background: linear-gradient(90deg, var(--st-brand), var(--st-teal));
+}
+.st-agg-meter__fill.is-warn {
+  background: var(--st-warn);
+}
+.st-agg-meter__fill.is-danger {
+  background: var(--st-danger);
+}
+</style>

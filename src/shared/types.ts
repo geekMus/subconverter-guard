@@ -1251,7 +1251,7 @@ export interface AggSourceListResponse {
   defaultRefreshIntervalMinutes: number;
 }
 
-export type AggOutputFormat = "clash" | "base64" | "uri";
+export type AggOutputFormat = "auto" | "clash" | "singbox" | "base64" | "uri";
 export type AggNodeSort = "default" | "region" | "name";
 
 export interface AggSourceInput {

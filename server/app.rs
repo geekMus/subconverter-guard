@@ -2046,10 +2046,20 @@ async fn public_fallback_handler(
                 .insert(header::ALLOW, HeaderValue::from_static("GET,HEAD"));
             return res;
         }
-        let format_param = url::form_urlencoded::parse(query_raw.as_bytes())
-            .find(|(k, _)| k.eq_ignore_ascii_case("format"))
-            .map(|(_, v)| v.into_owned());
-        let output_format = crate::aggregation::OutputFormat::from_query(format_param.as_deref());
+        let mut explicit_target: Option<String> = None;
+        let mut explicit_format: Option<String> = None;
+        for (k, v) in url::form_urlencoded::parse(query_raw.as_bytes()) {
+            if k.eq_ignore_ascii_case("target") && explicit_target.is_none() {
+                explicit_target = Some(v.into_owned());
+            } else if k.eq_ignore_ascii_case("format") && explicit_format.is_none() {
+                explicit_format = Some(v.into_owned());
+            }
+        }
+        let explicit = explicit_target.or(explicit_format);
+        let ua = headers
+            .get(header::USER_AGENT)
+            .and_then(|value| value.to_str().ok());
+        let output_format = crate::aggregation::resolve_output_format(explicit.as_deref(), ua);
         let default_refresh = state.get_settings().agg_default_refresh_minutes;
         return match crate::aggregation::serve_profile_by_token_with_format(
             &state.db,
@@ -2066,6 +2076,8 @@ async fn public_fallback_handler(
                     method == Method::HEAD,
                     "no-store",
                 );
+                res.headers_mut()
+                    .insert(header::VARY, HeaderValue::from_static("User-Agent"));
                 if let Ok(value) =
                     HeaderValue::from_str(&format!("attachment; filename=\"{}\"", output.filename))
                 {
@@ -9690,9 +9702,52 @@ rules:
             b64_resp.headers().get("content-type").unwrap().to_str().unwrap(),
             "text/plain; charset=utf-8"
         );
+        assert_eq!(
+            b64_resp.headers().get("vary").unwrap().to_str().unwrap(),
+            "User-Agent"
+        );
         let b64_body = b64_resp.text().await.unwrap();
         assert!(!b64_body.contains("ss://"), "{b64_body}");
         assert!(!b64_body.is_empty());
+
+        // Auto-detect client via User-Agent & explicit target=singbox override.
+        let ua_sb = client
+            .get(format!("{public_base}/agg/{token}"))
+            .header("user-agent", "sing-box/1.11.0")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(ua_sb.status(), StatusCode::OK);
+        assert_eq!(
+            ua_sb.headers().get("content-type").unwrap().to_str().unwrap(),
+            "application/json; charset=utf-8"
+        );
+        let ua_sb_json: serde_json::Value = ua_sb.json().await.unwrap();
+        assert!(ua_sb_json["outbounds"].is_array());
+
+        let ua_sr = client
+            .get(format!("{public_base}/agg/{token}"))
+            .header("user-agent", "Shadowrocket/2100 CFNetwork")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(ua_sr.status(), StatusCode::OK);
+        assert_eq!(
+            ua_sr.headers().get("content-type").unwrap().to_str().unwrap(),
+            "text/plain; charset=utf-8"
+        );
+
+        let target_sb = client
+            .get(format!("{public_base}/agg/{token}?target=singbox"))
+            .header("user-agent", "Shadowrocket/2100")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(target_sb.status(), StatusCode::OK);
+        assert_eq!(
+            target_sb.headers().get("content-type").unwrap().to_str().unwrap(),
+            "application/json; charset=utf-8"
+        );
 
         // Reset token invalidates the old link.
         let reset: serde_json::Value = auth(

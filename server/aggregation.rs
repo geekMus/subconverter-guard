@@ -126,22 +126,16 @@ pub struct AggProfileRow {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum OutputFormat {
     Clash,
+    SingBox,
     Base64,
     Uri,
 }
 
 impl OutputFormat {
-    pub fn from_query(raw: Option<&str>) -> Self {
-        match raw.unwrap_or("").trim().to_ascii_lowercase().as_str() {
-            "base64" | "b64" | "v2ray" => Self::Base64,
-            "uri" | "plain" | "text" | "links" => Self::Uri,
-            _ => Self::Clash,
-        }
-    }
-
     pub fn content_type(self) -> &'static str {
         match self {
             Self::Clash => "text/yaml; charset=utf-8",
+            Self::SingBox => "application/json; charset=utf-8",
             Self::Base64 | Self::Uri => "text/plain; charset=utf-8",
         }
     }
@@ -149,9 +143,53 @@ impl OutputFormat {
     pub fn ext(self) -> &'static str {
         match self {
             Self::Clash => "yaml",
+            Self::SingBox => "json",
             Self::Base64 | Self::Uri => "txt",
         }
     }
+}
+
+pub fn resolve_output_format(explicit: Option<&str>, user_agent: Option<&str>) -> OutputFormat {
+    if let Some(raw) = explicit {
+        let key = raw.trim().to_ascii_lowercase();
+        if !key.is_empty() && key != "auto" {
+            return match key.as_str() {
+                "clash" | "mihomo" | "yaml" => OutputFormat::Clash,
+                "singbox" | "sing-box" | "sfa" | "sfi" | "sfm" | "hiddify" | "karing" | "json" => {
+                    OutputFormat::SingBox
+                }
+                "base64" | "b64" | "v2ray" | "shadowrocket" | "mixed" => OutputFormat::Base64,
+                "uri" | "plain" | "text" | "links" => OutputFormat::Uri,
+                _ => OutputFormat::Clash,
+            };
+        }
+    }
+    let ua = user_agent.unwrap_or("").trim().to_ascii_lowercase();
+    if ua.contains("sing-box")
+        || ua.contains("singbox")
+        || ua.contains("sfa/")
+        || ua.contains("sfi/")
+        || ua.contains("sfm/")
+        || ua.contains("hiddify")
+        || ua.contains("karing")
+        || ua.contains("nekobox")
+        || ua.contains("nekoray")
+    {
+        return OutputFormat::SingBox;
+    }
+    if ua.contains("shadowrocket")
+        || ua.contains("v2ray")
+        || ua.contains("v2box")
+        || ua.contains("streisand")
+        || ua.contains("foxray")
+        || ua.contains("quantumult")
+        || ua.contains("loon")
+        || ua.contains("surge")
+        || ua.contains("surfboard")
+    {
+        return OutputFormat::Base64;
+    }
+    OutputFormat::Clash
 }
 
 pub struct PublicProfileOutput {
@@ -2578,6 +2616,281 @@ fn aggregate_update_interval_hours<'a>(
     (min_minutes.max(60) + 59) / 60
 }
 
+fn clash_proxy_to_singbox_outbound(name: &str, proxy: &Value) -> Option<Value> {
+    let obj = proxy.as_object()?;
+    let kind = obj.get("type").and_then(Value::as_str)?.to_ascii_lowercase();
+    let server = json_string(obj, &["server"])?;
+    let port = json_port(obj, &["port"])?;
+    let mut out = JsonMap::new();
+    out.insert("tag".into(), Value::String(name.to_string()));
+    out.insert("server".into(), Value::String(server));
+    out.insert("server_port".into(), Value::Number(port.into()));
+
+    let apply_tls = |out: &mut JsonMap<String, Value>, force: bool| {
+        let enabled = force || json_bool(obj.get("tls"));
+        if !enabled {
+            return;
+        }
+        let mut tls = JsonMap::new();
+        tls.insert("enabled".into(), Value::Bool(true));
+        if let Some(sni) = json_string(obj, &["servername", "sni"]) {
+            tls.insert("server_name".into(), Value::String(sni));
+        }
+        if json_bool(obj.get("skip-cert-verify")) {
+            tls.insert("insecure".into(), Value::Bool(true));
+        }
+        if let Some(alpn) = obj.get("alpn").and_then(Value::as_array) {
+            let items: Vec<Value> = alpn.to_vec();
+            if !items.is_empty() {
+                tls.insert("alpn".into(), Value::Array(items));
+            }
+        }
+        if let Some(fp) = json_string(obj, &["client-fingerprint"]) {
+            tls.insert(
+                "utls".into(),
+                json!({ "enabled": true, "fingerprint": fp }),
+            );
+        }
+        if let Some(reality) = obj.get("reality-opts").and_then(Value::as_object)
+            && let Some(pbk) = json_string(reality, &["public-key"])
+        {
+            let mut r = JsonMap::new();
+            r.insert("enabled".into(), Value::Bool(true));
+            r.insert("public_key".into(), Value::String(pbk));
+            if let Some(sid) = json_string(reality, &["short-id"]) {
+                r.insert("short_id".into(), Value::String(sid));
+            }
+            tls.insert("reality".into(), Value::Object(r));
+        }
+        out.insert("tls".into(), Value::Object(tls));
+    };
+
+    let apply_transport = |out: &mut JsonMap<String, Value>| {
+        let network = json_string(obj, &["network"])
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        match network.as_str() {
+            "ws" => {
+                let mut tr = JsonMap::new();
+                tr.insert("type".into(), Value::String("ws".into()));
+                if let Some(ws) = obj.get("ws-opts").and_then(Value::as_object) {
+                    if let Some(path) = json_string(ws, &["path"]) {
+                        tr.insert("path".into(), Value::String(path));
+                    }
+                    if let Some(headers) = ws.get("headers").and_then(Value::as_object) {
+                        tr.insert("headers".into(), Value::Object(headers.clone()));
+                    }
+                }
+                out.insert("transport".into(), Value::Object(tr));
+            }
+            "grpc" => {
+                let mut tr = JsonMap::new();
+                tr.insert("type".into(), Value::String("grpc".into()));
+                if let Some(grpc) = obj.get("grpc-opts").and_then(Value::as_object)
+                    && let Some(service) = json_string(grpc, &["grpc-service-name"])
+                {
+                    tr.insert("service_name".into(), Value::String(service));
+                }
+                out.insert("transport".into(), Value::Object(tr));
+            }
+            "h2" | "http" => {
+                let mut tr = JsonMap::new();
+                tr.insert("type".into(), Value::String("http".into()));
+                if let Some(h2) = obj.get("h2-opts").and_then(Value::as_object) {
+                    if let Some(path) = json_string(h2, &["path"]) {
+                        tr.insert("path".into(), Value::String(path));
+                    }
+                    if let Some(hosts) = h2.get("host") {
+                        tr.insert("host".into(), hosts.clone());
+                    }
+                }
+                out.insert("transport".into(), Value::Object(tr));
+            }
+            _ => {}
+        }
+    };
+
+    match kind.as_str() {
+        "ss" => {
+            out.insert("type".into(), Value::String("shadowsocks".into()));
+            out.insert("method".into(), Value::String(json_string(obj, &["cipher"])?));
+            out.insert(
+                PASSWORD_KEY.into(),
+                Value::String(json_string(obj, &[PASSWORD_KEY])?),
+            );
+        }
+        "vmess" => {
+            out.insert("type".into(), Value::String("vmess".into()));
+            out.insert("uuid".into(), Value::String(json_string(obj, &["uuid"])?));
+            let cipher = json_string(obj, &["cipher"]).unwrap_or_else(|| "auto".into());
+            out.insert("security".into(), Value::String(cipher));
+            let aid = obj.get("alterId").and_then(Value::as_i64).unwrap_or(0).max(0);
+            out.insert("alter_id".into(), Value::Number(aid.into()));
+            apply_tls(&mut out, false);
+            apply_transport(&mut out);
+        }
+        "vless" => {
+            out.insert("type".into(), Value::String("vless".into()));
+            out.insert("uuid".into(), Value::String(json_string(obj, &["uuid"])?));
+            if let Some(flow) = json_string(obj, &["flow"]) {
+                out.insert("flow".into(), Value::String(flow));
+            }
+            apply_tls(&mut out, false);
+            apply_transport(&mut out);
+        }
+        "trojan" => {
+            out.insert("type".into(), Value::String("trojan".into()));
+            out.insert(
+                PASSWORD_KEY.into(),
+                Value::String(json_string(obj, &[PASSWORD_KEY])?),
+            );
+            apply_tls(&mut out, true);
+            apply_transport(&mut out);
+        }
+        "hysteria2" | "hy2" => {
+            out.insert("type".into(), Value::String("hysteria2".into()));
+            out.insert(
+                PASSWORD_KEY.into(),
+                Value::String(json_string(obj, &[PASSWORD_KEY])?),
+            );
+            if let Some(obfs) = json_string(obj, &["obfs"]) {
+                let mut o = JsonMap::new();
+                o.insert("type".into(), Value::String(obfs));
+                if let Some(pw) = json_string(obj, &[OBFS_PASSWORD_KEY]) {
+                    o.insert(PASSWORD_KEY.into(), Value::String(pw));
+                }
+                out.insert("obfs".into(), Value::Object(o));
+            }
+            apply_tls(&mut out, true);
+        }
+        "tuic" => {
+            out.insert("type".into(), Value::String("tuic".into()));
+            out.insert("uuid".into(), Value::String(json_string(obj, &["uuid"])?));
+            if let Some(pw) = json_string(obj, &[PASSWORD_KEY]) {
+                out.insert(PASSWORD_KEY.into(), Value::String(pw));
+            }
+            if let Some(cc) = json_string(obj, &["congestion-controller"]) {
+                out.insert("congestion_control".into(), Value::String(cc));
+            }
+            if let Some(mode) = json_string(obj, &["udp-relay-mode"]) {
+                out.insert("udp_relay_mode".into(), Value::String(mode));
+            }
+            apply_tls(&mut out, true);
+        }
+        "anytls" => {
+            out.insert("type".into(), Value::String("anytls".into()));
+            out.insert(
+                PASSWORD_KEY.into(),
+                Value::String(json_string(obj, &[PASSWORD_KEY])?),
+            );
+            apply_tls(&mut out, true);
+        }
+        "socks5" | "socks" => {
+            out.insert("type".into(), Value::String("socks".into()));
+            if let Some(user) = json_string(obj, &["username"]) {
+                out.insert("username".into(), Value::String(user));
+            }
+            if let Some(pw) = json_string(obj, &[PASSWORD_KEY]) {
+                out.insert(PASSWORD_KEY.into(), Value::String(pw));
+            }
+        }
+        "http" => {
+            out.insert("type".into(), Value::String("http".into()));
+            if let Some(user) = json_string(obj, &["username"]) {
+                out.insert("username".into(), Value::String(user));
+            }
+            if let Some(pw) = json_string(obj, &[PASSWORD_KEY]) {
+                out.insert(PASSWORD_KEY.into(), Value::String(pw));
+            }
+            apply_tls(&mut out, false);
+        }
+        _ => return None,
+    }
+    Some(Value::Object(out))
+}
+
+fn build_singbox_json(profile: &AggProfileRow, built: &BuiltProfile) -> String {
+    let node_outbounds: Vec<Value> = built
+        .proxies
+        .iter()
+        .filter_map(|(name, proxy)| clash_proxy_to_singbox_outbound(name, proxy))
+        .collect();
+    let node_tags: Vec<Value> = node_outbounds
+        .iter()
+        .filter_map(|item| item.get("tag").cloned())
+        .collect();
+    let tag_set: HashSet<String> = node_tags
+        .iter()
+        .filter_map(Value::as_str)
+        .map(str::to_string)
+        .collect();
+
+    let mut outbounds: Vec<Value> = Vec::new();
+    let final_tag = if !node_tags.is_empty() {
+        let select_tag = "🚀 节点选择";
+        let auto_tag = "⚡ 自动选择";
+        let mut select_members: Vec<Value> = vec![Value::String(auto_tag.into())];
+        if profile.region_groups {
+            for (region, names) in &built.region_groups {
+                let members: Vec<Value> = names
+                    .iter()
+                    .filter(|n| tag_set.contains(*n))
+                    .map(|n| Value::String(n.clone()))
+                    .collect();
+                if !members.is_empty() {
+                    select_members.push(Value::String(region.clone()));
+                }
+            }
+        } else {
+            select_members.extend(node_tags.iter().cloned());
+        }
+        select_members.push(Value::String("direct".into()));
+        outbounds.push(json!({
+            "type": "selector",
+            "tag": select_tag,
+            "outbounds": select_members,
+        }));
+        outbounds.push(json!({
+            "type": "urltest",
+            "tag": auto_tag,
+            "outbounds": node_tags,
+            "url": "http://www.gstatic.com/generate_204",
+            "interval": "5m",
+            "tolerance": 50,
+        }));
+        if profile.region_groups {
+            for (region, names) in &built.region_groups {
+                let members: Vec<Value> = names
+                    .iter()
+                    .filter(|n| tag_set.contains(*n))
+                    .map(|n| Value::String(n.clone()))
+                    .collect();
+                if !members.is_empty() {
+                    outbounds.push(json!({
+                        "type": "selector",
+                        "tag": region,
+                        "outbounds": members,
+                    }));
+                }
+            }
+        }
+        select_tag
+    } else {
+        "direct"
+    };
+    outbounds.extend(node_outbounds);
+    outbounds.push(json!({ "type": "direct", "tag": "direct" }));
+    let doc = json!({
+        "log": { "level": "info" },
+        "outbounds": outbounds,
+        "route": {
+            "final": final_tag,
+            "auto_detect_interface": true,
+        },
+    });
+    serde_json::to_string_pretty(&doc).unwrap_or_else(|_| "{}".into())
+}
+
 fn build_clash_yaml(profile: &AggProfileRow, built: &BuiltProfile) -> String {
     fn insert_json(root: &mut serde_yaml::Mapping, key: &str, value: Value) {
         if let Ok(yaml_value) = serde_yaml::to_value(value) {
@@ -2912,6 +3225,7 @@ fn cached_profile_output(
     );
     let body = match format {
         OutputFormat::Clash => build_clash_yaml(profile, &built),
+        OutputFormat::SingBox => build_singbox_json(profile, &built),
         OutputFormat::Uri => build_uri_lines(&built),
         OutputFormat::Base64 => encode_base64_standard(build_uri_lines(&built).as_bytes()),
     };
@@ -4361,10 +4675,43 @@ Connection: close
     }
 
     #[test]
+    fn resolves_output_format_from_explicit_param_and_user_agent() {
+        assert_eq!(resolve_output_format(None, None), OutputFormat::Clash);
+        assert_eq!(resolve_output_format(Some("auto"), Some("clash-verge/v2.6.0")), OutputFormat::Clash);
+        assert_eq!(resolve_output_format(Some("auto"), Some("sing-box/1.11.0")), OutputFormat::SingBox);
+        assert_eq!(resolve_output_format(None, Some("HiddifyNext/2.5")), OutputFormat::SingBox);
+        assert_eq!(resolve_output_format(None, Some("Shadowrocket/2100 CFNetwork")), OutputFormat::Base64);
+        assert_eq!(resolve_output_format(None, Some("v2rayN/6.5")), OutputFormat::Base64);
+        assert_eq!(resolve_output_format(Some("singbox"), Some("Shadowrocket/2100")), OutputFormat::SingBox);
+        assert_eq!(resolve_output_format(Some("clash"), Some("sing-box/1.11.0")), OutputFormat::Clash);
+        assert_eq!(resolve_output_format(Some("uri"), None), OutputFormat::Uri);
+    }
+
+    #[test]
+    fn builds_valid_singbox_json_with_region_groups() {
+        let mut hk = clash_node("香港 01");
+        hk.detail["server"] = json!("hk.example.com");
+        let mut jp = clash_node("日本 01");
+        jp.detail["server"] = json!("jp.example.com");
+        let s = source_with_nodes(1, "Global", vec![hk, jp]);
+        let profile = profile_for(vec![1]);
+        let built = build_profile(&profile, &[s]);
+        let raw = build_singbox_json(&profile, &built);
+        let doc: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(doc["route"]["final"], "🚀 节点选择");
+        let outbounds = doc["outbounds"].as_array().unwrap();
+        assert!(outbounds.iter().any(|o| o["type"] == "shadowsocks" && o["tag"] == "香港 01"));
+        assert!(outbounds.iter().any(|o| o["type"] == "selector" && o["tag"] == "🇭🇰 香港"));
+        assert!(outbounds.iter().any(|o| o["type"] == "urltest" && o["tag"] == "⚡ 自动选择"));
+        assert!(outbounds.iter().any(|o| o["type"] == "direct" && o["tag"] == "direct"));
+    }
+
+    #[test]
     fn cached_profile_output_invalidates_checks_updated_filename() {
         let mut profile = profile_for(vec![1]);
         profile.name = "My-Sub".into();
         assert_eq!(profile_filename(&profile.name, OutputFormat::Clash), "My-Sub.yaml");
+        assert_eq!(profile_filename(&profile.name, OutputFormat::SingBox), "My-Sub.json");
         assert_eq!(profile_filename(&profile.name, OutputFormat::Base64), "My-Sub.txt");
         assert_eq!(profile_filename(&profile.name, OutputFormat::Uri), "My-Sub.txt");
     }

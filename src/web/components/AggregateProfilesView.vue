@@ -2,15 +2,16 @@
 import { t } from "@shared/i18n";
 import type {
   AggNodeSort,
-  AggOutputFormat,
   AggProfileInput,
   AggProfilePreviewResponse,
   AggProfileView,
   AggSourceView,
+  RemoteConfigItem,
 } from "@shared/types";
 import {
   Check,
   ChevronDown,
+  ChevronRight,
   CircleAlert,
   Copy,
   Layers,
@@ -20,13 +21,14 @@ import {
   RotateCcw,
   Search,
   Server,
+  Share2,
   Trash2,
 } from "lucide-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
 import { useCopyFeedback } from "../composables/useCopyFeedback";
-import { formatFullTime } from "../format";
+import AggExportDialog from "./AggExportDialog.vue";
 import AggNodesDialog from "./AggNodesDialog.vue";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import EmptyState from "./ui/EmptyState.vue";
@@ -48,14 +50,16 @@ const { isCopied, markCopied } = useCopyFeedback();
 const profiles = ref<AggProfileView[]>([]);
 const sources = ref<AggSourceView[]>([]);
 const publicAggregationEnabled = ref(true);
+const publicConvertEnabled = ref(true);
+const shortLinkEnabled = ref(true);
 const publicBaseUrl = ref("");
+const remoteConfigs = ref<RemoteConfigItem[]>([]);
 const loading = ref(true);
 const ready = ref(false);
 const refreshing = ref(false);
 
 const refreshingProfileIds = reactive(new Set<number>());
 const togglingProfileIds = reactive(new Set<number>());
-const profileFormatMap = reactive<Record<number, AggOutputFormat>>({});
 
 const search = ref("");
 const statusFilter = ref("all");
@@ -91,6 +95,11 @@ const nodesDialog = reactive({
   initialRegion: "",
 });
 
+const exportDialog = reactive({
+  open: false,
+  profile: null as AggProfileView | null,
+});
+
 const pendingAction = ref<{ kind: "delete" | "reset"; profile: AggProfileView } | null>(null);
 const confirming = ref(false);
 
@@ -120,12 +129,6 @@ const statusOptions = computed(() => [
   { label: t("已停用"), value: "disabled" },
 ]);
 
-const formatOptions = computed(() => [
-  { label: "Clash", value: "clash" },
-  { label: "Base64", value: "base64" },
-  { label: "URI", value: "uri" },
-]);
-
 const sortOptions = computed(() => [
   { value: "default", label: t("按源顺序") },
   { value: "region", label: t("按地区排序") },
@@ -147,6 +150,14 @@ const filteredProfiles = computed(() => {
 });
 
 const normalizedBaseUrl = computed(() => publicBaseUrl.value.trim().replace(/\/+$/, ""));
+const baseHostLabel = computed(() => {
+  if (!normalizedBaseUrl.value) return "";
+  try {
+    return new URL(normalizedBaseUrl.value).host;
+  } catch {
+    return normalizedBaseUrl.value;
+  }
+});
 
 const pendingTitle = computed(() =>
   pendingAction.value?.kind === "reset" ? t("重置订阅链接") : t("删除聚合分组"),
@@ -179,7 +190,14 @@ async function load() {
     sources.value = sourceRes.items;
     if (settings) {
       publicAggregationEnabled.value = settings.publicAggregationEnabled !== false;
+      publicConvertEnabled.value = settings.publicConvertEnabled !== false;
+      shortLinkEnabled.value = settings.shortLinkEnabled !== false;
       publicBaseUrl.value = settings.publicBaseUrl || "";
+      remoteConfigs.value = Array.isArray(settings.remoteConfigs) ? settings.remoteConfigs : [];
+    }
+    if (exportDialog.open && exportDialog.profile) {
+      const fresh = profileRes.items.find((item) => item.id === exportDialog.profile!.id);
+      if (fresh) exportDialog.profile = fresh;
     }
   } catch (err) {
     emit(
@@ -205,19 +223,8 @@ async function reload() {
   }
 }
 
-function getProfileFormat(id: number): AggOutputFormat {
-  return profileFormatMap[id] ?? "clash";
-}
-
-function setProfileFormat(id: number, value: string | number) {
-  const fmt = String(value);
-  profileFormatMap[id] = fmt === "base64" || fmt === "uri" ? fmt : "clash";
-}
-
-function buildProfileLink(profile: AggProfileView): string {
-  const fmt = getProfileFormat(profile.id);
-  const path = fmt === "clash" ? profile.link : `${profile.link}?format=${fmt}`;
-  return normalizedBaseUrl.value ? `${normalizedBaseUrl.value}${path}` : path;
+function quickProfileUrl(profile: AggProfileView): string {
+  return normalizedBaseUrl.value ? `${normalizedBaseUrl.value}${profile.link}` : profile.link;
 }
 
 function linkedSources(profile: AggProfileView): AggSourceView[] {
@@ -241,6 +248,11 @@ function nodeSortLabel(sort: AggNodeSort): string {
   if (sort === "region") return t("按地区排序");
   if (sort === "name") return t("按名称排序");
   return "";
+}
+
+function openExport(profile: AggProfileView) {
+  exportDialog.profile = profile;
+  exportDialog.open = true;
 }
 
 function openNodes(profile: AggProfileView, initialRegion = "") {
@@ -474,15 +486,11 @@ async function submitForm() {
   }
 }
 
-function copyKey(profile: AggProfileView): string {
-  return `agg-profile:${profile.id}:${getProfileFormat(profile.id)}`;
-}
-
-async function copyLink(profile: AggProfileView) {
-  const link = buildProfileLink(profile);
+async function copyQuickLink(profile: AggProfileView) {
+  const link = quickProfileUrl(profile);
   try {
     await copyToClipboard(link);
-    markCopied(copyKey(profile));
+    markCopied(`agg-quick:${profile.id}`);
     emit("notify", t("已复制订阅链接"), "ok");
   } catch {
     emit("notify", t("复制失败，请手动复制"), "err");
@@ -531,27 +539,45 @@ onBeforeUnmount(() => {
   <div class="st-page">
     <UiPageLoading v-if="!ready" :label="t('正在加载聚合分组...')" />
     <template v-else>
-      <section class="st-card st-page-intro">
-        <div class="st-card-head-main st-page-intro-main">
-          <span class="st-head-icon st-head-icon--violet"><Layers class="h-3.5 w-3.5" /></span>
-          <div class="min-w-0">
-            <h2 class="st-card-title">{{ t("聚合分组") }}</h2>
-            <p class="st-card-meta">
-              {{ t("组合多个订阅源并自动过滤、去重、排序与分组，输出私有") }} <code class="st-code">/agg/&lt;token&gt;</code> {{ t("链接（支持 Clash / Base64 / URI）。") }}
-            </p>
+      <!-- Integrated top bar -->
+      <div class="st-conv-top">
+        <section class="st-card st-stats-card" :aria-label="t('聚合分组统计')">
+          <div class="st-stats-grid">
+            <div class="st-stat-cell">
+              <p class="st-stat-label">{{ t("聚合分组") }}</p>
+              <p class="st-stat-value">
+                {{ summary.enabled }} <span class="st-stat-value__unit">/ {{ summary.total }}</span>
+              </p>
+              <p class="st-stat-meta">{{ t("已启用 / 总计") }}</p>
+            </div>
+            <div class="st-stat-cell">
+              <p class="st-stat-label">{{ t("输出节点") }}</p>
+              <p class="st-stat-value">{{ summary.nodes }}</p>
+              <p class="st-stat-meta">{{ t("启用分组合计") }}</p>
+            </div>
+            <div class="st-stat-cell">
+              <p class="st-stat-label">{{ t("关联源") }}</p>
+              <p class="st-stat-value">{{ summary.sources }}</p>
+              <p class="st-stat-meta">{{ t("已去重统计") }}</p>
+            </div>
+            <div class="st-stat-cell">
+              <p class="st-stat-label">{{ t("累计拉取") }}</p>
+              <p class="st-stat-value">{{ summary.access }}</p>
+              <p class="st-stat-meta">{{ t("客户端请求次数") }}</p>
+            </div>
           </div>
-        </div>
-        <div class="st-page-intro-actions">
+        </section>
+        <div class="st-conv-top-actions">
           <UiButton :disabled="refreshing" variant="quiet" size="sm" @click="reload">
             <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': refreshing }" />
             {{ t("刷新") }}
           </UiButton>
           <UiButton variant="primary" size="sm" @click="openCreate">
             <Plus class="h-3.5 w-3.5" />
-            {{ t("新建聚合分组") }}
+            {{ t("新建分组") }}
           </UiButton>
         </div>
-      </section>
+      </div>
 
       <section v-if="!publicAggregationEnabled" class="st-service-banner" role="status">
         <div class="st-service-banner-main">
@@ -568,51 +594,33 @@ onBeforeUnmount(() => {
         </UiButton>
       </section>
 
-      <section class="st-card st-stats-card" :aria-label="t('聚合分组统计')">
-        <div class="st-stats-grid">
-          <div class="st-stat-cell">
-            <p class="st-stat-label">{{ t("聚合分组") }}</p>
-            <p class="st-stat-value">
-              {{ summary.enabled }} <span class="st-stat-value__unit">/ {{ summary.total }}</span>
-            </p>
-            <p class="st-stat-meta">{{ t("已启用 / 总计") }}</p>
-          </div>
-          <div class="st-stat-cell">
-            <p class="st-stat-label">{{ t("输出节点") }}</p>
-            <p class="st-stat-value">{{ summary.nodes }}</p>
-            <p class="st-stat-meta">{{ t("启用分组合计") }}</p>
-          </div>
-          <div class="st-stat-cell">
-            <p class="st-stat-label">{{ t("关联订阅源") }}</p>
-            <p class="st-stat-value">{{ summary.sources }}</p>
-            <p class="st-stat-meta">{{ t("已去重统计") }}</p>
-          </div>
-          <div class="st-stat-cell">
-            <p class="st-stat-label">{{ t("累计拉取") }}</p>
-            <p class="st-stat-value">{{ summary.access }}</p>
-            <p class="st-stat-meta">{{ t("客户端请求次数") }}</p>
-          </div>
+      <!-- Compact filter + public base URL status pill -->
+      <section v-if="profiles.length > 0" class="st-agg-toolbar">
+        <div class="min-w-[180px] flex-1">
+          <el-input
+            v-model="search"
+            clearable
+            :placeholder="t('搜索分组名称、说明或关联源')"
+            :aria-label="t('搜索聚合分组')"
+          >
+            <template #prefix>
+              <Search class="h-3.5 w-3.5 text-ink-3" />
+            </template>
+          </el-input>
         </div>
-      </section>
-
-      <section v-if="profiles.length > 0" class="st-card st-toolbar-card">
-        <div class="flex flex-wrap items-center gap-2.5">
-          <div class="min-w-[200px] flex-1">
-            <el-input
-              v-model="search"
-              clearable
-              :placeholder="t('搜索分组名称、说明或关联源')"
-              :aria-label="t('搜索聚合分组')"
-            >
-              <template #prefix>
-                <Search class="h-3.5 w-3.5 text-ink-3" />
-              </template>
-            </el-input>
-          </div>
-          <div class="st-seg-scroll">
-            <UiSegmented v-model="statusFilter" :options="statusOptions" />
-          </div>
+        <div class="st-seg-scroll">
+          <UiSegmented v-model="statusFilter" :options="statusOptions" />
         </div>
+        <button
+          type="button"
+          class="st-agg-base-pill"
+          :class="normalizedBaseUrl ? 'is-ready' : 'is-warn'"
+          @click="emit('openPublicSettings', 'services')"
+        >
+          <span class="h-1.5 w-1.5 shrink-0 rounded-full" :class="normalizedBaseUrl ? 'bg-ok' : 'bg-warn'" />
+          <span v-if="normalizedBaseUrl" class="mono truncate">{{ baseHostLabel }}</span>
+          <span v-else>{{ t("未配置公开地址 · 去配置") }}</span>
+        </button>
       </section>
 
       <UiPageLoading v-if="loading && profiles.length === 0" :label="t('正在读取聚合分组...')" />
@@ -620,12 +628,12 @@ onBeforeUnmount(() => {
         <EmptyState
           :icon="Layers"
           :title="t('还没有聚合分组')"
-          :description="t('新建分组并选择订阅源，即可生成私有订阅链接。')"
+          :description="t('新建分组并选择订阅源，即可生成自动识别客户端的私有订阅链接。')"
         >
           <template #action>
             <UiButton variant="primary" size="sm" @click="openCreate">
               <Plus class="h-3.5 w-3.5" />
-              {{ t("新建聚合分组") }}
+              {{ t("新建分组") }}
             </UiButton>
           </template>
         </EmptyState>
@@ -644,29 +652,31 @@ onBeforeUnmount(() => {
         </EmptyState>
       </div>
 
+      <!-- MiSub-inspired profile cards -->
       <div v-else class="st-auto-grid">
         <article
           v-for="profile in filteredProfiles"
           :key="profile.id"
-          class="st-card flex flex-col p-4"
-          :class="{ 'opacity-75': !profile.enabled }"
+          class="st-card st-agg-card"
+          :class="profile.enabled ? 'is-enabled' : 'is-disabled'"
         >
-          <div class="flex items-start justify-between gap-3">
-            <div class="flex min-w-0 items-start gap-2.5">
-              <span class="st-head-icon mt-0.5" :class="profile.enabled ? 'st-head-icon--violet' : 'st-head-icon--amber'">
-                <Layers class="h-3.5 w-3.5" />
-              </span>
-              <div class="min-w-0">
-                <h3 class="break-words font-display text-[0.98rem] font-semibold text-ink">{{ profile.name }}</h3>
-                <p v-if="profile.description" class="mt-0.5 line-clamp-2 text-[11.5px] leading-relaxed text-ink-3">
-                  {{ profile.description }}
-                </p>
+          <div class="st-agg-card__body">
+            <!-- Header -->
+            <div class="flex items-start justify-between gap-3">
+              <div class="flex min-w-0 items-center gap-2.5">
+                <span class="st-agg-icon" :class="profile.enabled ? 'is-violet' : 'is-disabled'">
+                  <Layers class="h-4 w-4" />
+                </span>
+                <div class="min-w-0">
+                  <h3 class="truncate font-display text-[0.98rem] font-semibold text-ink">{{ profile.name }}</h3>
+                  <p v-if="profile.description" class="truncate text-[11.5px] text-ink-3" :title="profile.description">
+                    {{ profile.description }}
+                  </p>
+                  <p v-else class="text-[11.5px] text-ink-3">
+                    {{ t("{sources} 个订阅源 · 拉取 {count} 次", { sources: profile.sourceIds.length, count: profile.accessCount }) }}
+                  </p>
+                </div>
               </div>
-            </div>
-            <div class="flex shrink-0 items-center gap-2">
-              <el-tag class="st-pill st-pill--dot" :class="profile.enabled ? 'st-pill--ok' : ''">
-                {{ profile.enabled ? t("启用中") : t("已停用") }}
-              </el-tag>
               <UiSwitch
                 :model-value="profile.enabled"
                 :disabled="togglingProfileIds.has(profile.id)"
@@ -674,132 +684,154 @@ onBeforeUnmount(() => {
                 @update:model-value="(val) => toggleEnabled(profile, Boolean(val))"
               />
             </div>
-          </div>
 
-          <!-- Linked sources with status dots -->
-          <div class="mt-2.5 flex flex-wrap items-center gap-1.5">
-            <span
-              v-for="source in linkedSources(profile)"
-              :key="source.id"
-              class="inline-flex items-center gap-1.5 rounded-full border border-line bg-soft px-2 py-0.5 text-[11px] text-ink-2"
-            >
-              <span class="h-1.5 w-1.5 rounded-full" :class="sourceDotClass(source)" />
-              {{ source.name }}
-            </span>
-            <el-tag v-if="sourceMissingCount(profile) > 0" class="st-pill st-pill--warn st-pill--compact">
-              {{ t("缺失 {count} 个源", { count: sourceMissingCount(profile) }) }}
-            </el-tag>
-            <span v-if="profile.sourceIds.length === 0" class="text-[11px] text-warn">{{ t("尚未选择订阅源") }}</span>
-          </div>
+            <!-- Hero metric row -->
+            <div class="mt-3.5 flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                class="st-agg-node-btn"
+                :title="t('点击查看节点')"
+                @click="openNodes(profile)"
+              >
+                <span class="mono text-[1.25rem] font-bold leading-none text-ink">{{ profile.nodeCount }}</span>
+                <span class="text-[11.5px] text-ink-3">{{ t("节点") }}</span>
+                <ChevronRight class="h-3.5 w-3.5 text-ink-3" />
+              </button>
+              <div class="flex flex-wrap items-center gap-1">
+                <el-tag v-if="profile.prefixSourceName" class="st-pill st-pill--compact">{{ t("前缀") }}</el-tag>
+                <el-tag v-if="profile.dedupNodes" class="st-pill st-pill--compact st-pill--accent">{{ t("去重") }}</el-tag>
+                <el-tag v-if="nodeSortLabel(profile.nodeSort)" class="st-pill st-pill--compact">{{ nodeSortLabel(profile.nodeSort) }}</el-tag>
+                <span v-if="profile.description" class="text-[11px] text-ink-3">
+                  {{ t("拉取 {count}", { count: profile.accessCount }) }}
+                </span>
+              </div>
+            </div>
 
-          <!-- Pipeline badges -->
-          <div
-            v-if="profile.prefixSourceName || profile.dedupNodes || nodeSortLabel(profile.nodeSort)"
-            class="mt-2 flex flex-wrap items-center gap-1.5"
-          >
-            <el-tag v-if="profile.prefixSourceName" class="st-pill st-pill--compact">{{ t("源名前缀") }}</el-tag>
-            <el-tag v-if="profile.dedupNodes" class="st-pill st-pill--compact st-pill--accent">{{ t("去重") }}</el-tag>
-            <el-tag v-if="nodeSortLabel(profile.nodeSort)" class="st-pill st-pill--compact">{{ nodeSortLabel(profile.nodeSort) }}</el-tag>
-          </div>
+            <!-- Compact source composition -->
+            <div class="mt-2.5 flex flex-wrap items-center gap-1.5">
+              <span
+                v-for="source in linkedSources(profile).slice(0, 4)"
+                :key="source.id"
+                class="inline-flex items-center gap-1.5 rounded-full border border-line bg-soft px-2 py-0.5 text-[11px] text-ink-2"
+              >
+                <span class="h-1.5 w-1.5 rounded-full" :class="sourceDotClass(source)" />
+                <span class="max-w-[120px] truncate">{{ source.name }}</span>
+              </span>
+              <span
+                v-if="linkedSources(profile).length > 4"
+                class="rounded-full border border-line bg-soft px-2 py-0.5 text-[11px] text-ink-3"
+              >
+                +{{ linkedSources(profile).length - 4 }}
+              </span>
+              <el-tag v-if="sourceMissingCount(profile) > 0" class="st-pill st-pill--warn st-pill--compact">
+                {{ t("缺失 {count}", { count: sourceMissingCount(profile) }) }}
+              </el-tag>
+              <span v-if="profile.sourceIds.length === 0" class="text-[11px] text-warn">{{ t("未选订阅源") }}</span>
+            </div>
 
-          <!-- Clickable region distribution chips -->
-          <div class="mt-3 flex flex-wrap items-center gap-1.5 rounded-field border border-line bg-soft px-3 py-2.5 text-[11.5px]">
-            <button
-              type="button"
-              class="font-semibold text-brand-text hover:underline"
-              @click="openNodes(profile)"
-            >
-              {{ t("节点 {count}", { count: profile.nodeCount }) }}
-            </button>
-            <template v-if="profile.regionGroups">
+            <!-- Clickable region distribution chips -->
+            <div v-if="profile.regionGroups && profile.groups.length > 0" class="mt-2.5 flex flex-wrap gap-1.5">
               <button
                 v-for="group in profile.groups"
                 :key="group.name"
                 type="button"
-                class="rounded-full border border-line bg-surface px-2 py-0.5 text-[10.5px] leading-4 text-ink-2 transition-colors hover:border-brand-line hover:text-brand-text"
+                class="st-agg-region-chip"
                 :title="t('查看 {region} 节点', { region: group.name })"
                 @click="openNodes(profile, group.name)"
               >
-                {{ group.name }} · {{ group.count }}
+                <span>{{ group.name }}</span>
+                <span class="mono text-ink-3">{{ group.count }}</span>
               </button>
-              <span v-if="profile.groups.length === 0" class="text-[11px] text-ink-3">{{ t("暂无节点") }}</span>
-            </template>
-            <span v-else class="text-[11px] text-ink-3">{{ t("未启用地区分组") }}</span>
-          </div>
-
-          <!-- Multi-format subscription link -->
-          <div class="mt-2.5 min-w-0">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="text-[11px] text-ink-3">{{ t("订阅链接") }}</span>
-              <UiSegmented
-                :model-value="getProfileFormat(profile.id)"
-                :options="formatOptions"
-                @update:model-value="(val) => setProfileFormat(profile.id, val)"
-              />
             </div>
-            <div class="mt-1.5 flex items-start gap-2 rounded-field border border-line bg-surface px-2.5 py-2">
-              <code class="mono min-w-0 flex-1 break-all text-[11.5px] leading-relaxed text-ink">{{ buildProfileLink(profile) }}</code>
-              <UiButton
-                variant="ghost"
-                size="sm"
-                class="st-copy-compact shrink-0"
-                :class="{ 'is-copied': isCopied(copyKey(profile)) }"
-                :title="isCopied(copyKey(profile)) ? t('已复制') : t('复制')"
-                :aria-label="isCopied(copyKey(profile)) ? t('已复制') : t('复制')"
-                @click="copyLink(profile)"
+
+            <!-- Minimal quick-copy bar (auto-detect link) -->
+            <div class="st-agg-link-bar mt-3">
+              <span class="st-agg-auto-badge">{{ t("自动识别") }}</span>
+              <code class="mono min-w-0 flex-1 truncate text-[11.5px] text-ink-2" :title="quickProfileUrl(profile)">
+                {{ quickProfileUrl(profile) }}
+              </code>
+              <button
+                type="button"
+                class="st-agg-copy-btn"
+                :class="{ 'is-copied': isCopied(`agg-quick:${profile.id}`) }"
+                :title="isCopied(`agg-quick:${profile.id}`) ? t('已复制') : t('复制')"
+                :aria-label="isCopied(`agg-quick:${profile.id}`) ? t('已复制') : t('复制')"
+                @click="copyQuickLink(profile)"
               >
-                <Check v-if="isCopied(copyKey(profile))" class="h-3.5 w-3.5" />
+                <Check v-if="isCopied(`agg-quick:${profile.id}`)" class="h-3.5 w-3.5" />
                 <Copy v-else class="h-3.5 w-3.5" />
-                {{ isCopied(copyKey(profile)) ? t("已复制") : t("复制") }}
-              </UiButton>
+                <span>{{ isCopied(`agg-quick:${profile.id}`) ? t("已复制") : t("复制") }}</span>
+              </button>
             </div>
-            <p v-if="!normalizedBaseUrl" class="mt-1 text-[11px] text-ink-3">
-              {{ t("未配置公开访问地址，请手动在路径前补全域名。") }}
-            </p>
           </div>
 
-          <p class="mt-2 text-[11px] text-ink-3">
-            <template v-if="profile.lastAccessAt">
-              {{ t("已拉取 {count} 次 · 最近 {time}", { count: profile.accessCount, time: formatFullTime(profile.lastAccessAt) }) }}
-            </template>
-            <template v-else>{{ t("尚未被客户端拉取") }}</template>
-          </p>
-
-          <div class="mt-auto flex flex-wrap items-center gap-1.5 pt-3">
-            <UiButton variant="quiet" size="sm" @click="openNodes(profile)">
-              <Server class="h-3 w-3" />
-              {{ t("查看节点") }}
-            </UiButton>
-            <UiButton
-              variant="quiet"
-              size="sm"
-              :disabled="refreshingProfileIds.has(profile.id) || profile.sourceIds.length === 0"
-              @click="refreshProfileSources(profile)"
-            >
-              <RefreshCw class="h-3 w-3" :class="{ 'animate-spin': refreshingProfileIds.has(profile.id) }" />
-              {{ refreshingProfileIds.has(profile.id) ? t("刷新中") : t("刷新源") }}
-            </UiButton>
-            <UiButton variant="ghost" size="sm" @click="openEdit(profile)">
-              <Pencil class="h-3 w-3" />
-              {{ t("编辑") }}
-            </UiButton>
-            <UiButton variant="ghost" size="sm" @click="pendingAction = { kind: 'reset', profile }">
-              <RotateCcw class="h-3 w-3" />
-              {{ t("重置链接") }}
-            </UiButton>
-            <UiButton
-              variant="ghost"
-              size="sm"
-              class="ml-auto text-danger hover:text-danger"
-              @click="pendingAction = { kind: 'delete', profile }"
-            >
-              <Trash2 class="h-3 w-3" />
-              {{ t("删除") }}
-            </UiButton>
-          </div>
+          <!-- Separated subtle footer -->
+          <footer class="st-agg-card__foot">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <UiButton variant="primary" size="sm" @click="openExport(profile)">
+                <Share2 class="h-3.5 w-3.5" />
+                {{ t("导出订阅") }}
+              </UiButton>
+              <UiButton variant="quiet" size="sm" @click="openNodes(profile)">
+                <Server class="h-3.5 w-3.5" />
+                {{ t("节点") }}
+              </UiButton>
+              <el-button
+                text
+                class="st-el-icon-btn"
+                :disabled="refreshingProfileIds.has(profile.id) || profile.sourceIds.length === 0"
+                :title="t('刷新关联源')"
+                :aria-label="t('刷新关联源')"
+                @click="refreshProfileSources(profile)"
+              >
+                <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': refreshingProfileIds.has(profile.id) }" />
+              </el-button>
+            </div>
+            <div class="flex items-center gap-0.5">
+              <el-button
+                text
+                class="st-el-icon-btn"
+                :title="t('编辑')"
+                :aria-label="t('编辑')"
+                @click="openEdit(profile)"
+              >
+                <Pencil class="h-3.5 w-3.5" />
+              </el-button>
+              <el-button
+                text
+                class="st-el-icon-btn"
+                :title="t('重置链接')"
+                :aria-label="t('重置链接')"
+                @click="pendingAction = { kind: 'reset', profile }"
+              >
+                <RotateCcw class="h-3.5 w-3.5" />
+              </el-button>
+              <el-button
+                text
+                class="st-el-icon-btn text-danger hover:text-danger"
+                :title="t('删除')"
+                :aria-label="t('删除')"
+                @click="pendingAction = { kind: 'delete', profile }"
+              >
+                <Trash2 class="h-3.5 w-3.5" />
+              </el-button>
+            </div>
+          </footer>
         </article>
       </div>
     </template>
+
+    <AggExportDialog
+      :open="exportDialog.open"
+      :profile="exportDialog.profile"
+      :public-base-url="publicBaseUrl"
+      :public-convert-enabled="publicConvertEnabled"
+      :short-link-enabled="shortLinkEnabled"
+      :remote-configs="remoteConfigs"
+      @update:open="(val) => (exportDialog.open = val)"
+      @notify="(msg, tone) => emit('notify', msg, tone)"
+      @open-public-settings="(section) => emit('openPublicSettings', section)"
+    />
 
     <AggNodesDialog
       :open="nodesDialog.open"
@@ -1024,3 +1056,179 @@ onBeforeUnmount(() => {
     />
   </div>
 </template>
+
+<style scoped>
+.st-agg-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.st-agg-base-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 240px;
+  height: 34px;
+  padding: 0 11px;
+  border: 1px solid var(--st-line);
+  border-radius: 8px;
+  background: var(--st-bg);
+  color: var(--st-ink-2);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color var(--st-t-fast) var(--st-ease);
+}
+.st-agg-base-pill.is-warn {
+  border-color: color-mix(in srgb, var(--st-warn) 35%, var(--st-line));
+  background: color-mix(in srgb, var(--st-warn) 8%, var(--st-bg));
+  color: var(--st-warn);
+}
+@media (hover: hover) and (pointer: fine) {
+  .st-agg-base-pill:hover {
+    border-color: var(--st-brand-line);
+  }
+}
+.st-agg-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-top: 2px solid var(--st-line-2);
+}
+.st-agg-card.is-enabled {
+  border-top-color: var(--st-violet);
+}
+.st-agg-card.is-disabled {
+  opacity: 0.72;
+}
+.st-agg-card__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  padding: 16px 16px 12px;
+  min-width: 0;
+}
+.st-agg-card__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 9px 10px 9px 14px;
+  border-top: 1px solid var(--st-line);
+  background: color-mix(in srgb, var(--st-bg-soft) 68%, var(--st-bg));
+}
+.st-agg-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--st-line);
+  border-radius: 10px;
+}
+.st-agg-icon.is-violet {
+  background: var(--st-violet-soft);
+  color: var(--st-violet);
+}
+.st-agg-icon.is-disabled {
+  background: var(--st-bg-soft);
+  color: var(--st-ink-3);
+}
+.st-agg-node-btn {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 4px 8px 4px 6px;
+  margin-left: -6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+  transition: background-color var(--st-t-fast) var(--st-ease);
+}
+@media (hover: hover) and (pointer: fine) {
+  .st-agg-node-btn:hover {
+    background: var(--st-bg-soft);
+  }
+}
+.st-agg-region-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border: 1px solid var(--st-line);
+  border-radius: 999px;
+  background: var(--st-bg-soft);
+  color: var(--st-ink-2);
+  font-size: 11px;
+  line-height: 1.5;
+  cursor: pointer;
+  transition:
+    border-color var(--st-t-fast) var(--st-ease),
+    color var(--st-t-fast) var(--st-ease),
+    background-color var(--st-t-fast) var(--st-ease);
+}
+@media (hover: hover) and (pointer: fine) {
+  .st-agg-region-chip:hover {
+    border-color: var(--st-brand-line);
+    background: var(--st-brand-soft);
+    color: var(--st-brand-text);
+  }
+}
+.st-agg-link-bar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 6px 6px 9px;
+  border: 1px solid var(--st-line);
+  border-radius: 9px;
+  background: var(--st-bg-soft);
+}
+.st-agg-auto-badge {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--st-brand-soft);
+  color: var(--st-brand-text);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.st-agg-copy-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--st-line);
+  border-radius: 6px;
+  background: var(--st-bg);
+  color: var(--st-ink-2);
+  font-size: 11.5px;
+  font-weight: 550;
+  cursor: pointer;
+  transition:
+    border-color var(--st-t-fast) var(--st-ease),
+    color var(--st-t-fast) var(--st-ease),
+    background-color var(--st-t-fast) var(--st-ease);
+}
+@media (hover: hover) and (pointer: fine) {
+  .st-agg-copy-btn:hover {
+    border-color: var(--st-brand-line);
+    color: var(--st-brand-text);
+  }
+}
+.st-agg-copy-btn.is-copied {
+  border-color: color-mix(in srgb, var(--st-ok) 35%, var(--st-line));
+  background: var(--st-ok-soft);
+  color: var(--st-ok);
+}
+@media (max-width: 639px) {
+  .st-agg-copy-btn {
+    height: 30px;
+  }
+}
+</style>
