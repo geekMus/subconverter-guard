@@ -1059,6 +1059,58 @@ fn migrate_default_rule_display_name(conn: &Connection) -> rusqlite::Result<()> 
     Ok(())
 }
 
+const MIGRATE_DROP_DIRECT_ONLY_FLAG: &str = "migration.drop_direct_only_groups.v1";
+
+/// One-time migration: 「移除仅含 DIRECT 的策略组」由默认关闭改为默认开启。
+/// 已存的动态规则统一翻开该开关；迁移完成后用户仍可在「动态策略」中关闭，
+/// 后续启动不会再次覆盖。
+fn migrate_drop_direct_only_groups(conn: &Connection) -> rusqlite::Result<()> {
+    let done: Option<String> = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            [MIGRATE_DROP_DIRECT_ONLY_FLAG],
+            |row| row.get(0),
+        )
+        .ok();
+    if done.as_deref() == Some("true") {
+        return Ok(());
+    }
+    let now = now_ms();
+    let rules_raw: Option<String> = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = 'dynamicRules'",
+            [],
+            |row| row.get(0),
+        )
+        .ok();
+    if let Some(raw) = rules_raw
+        && let Ok(mut rules) = serde_json::from_str::<Vec<crate::rule_center::DynamicRule>>(&raw)
+    {
+        let mut changed = false;
+        for rule in &mut rules {
+            if !rule.profile.drop_direct_only_groups {
+                rule.profile.drop_direct_only_groups = true;
+                changed = true;
+            }
+        }
+        if changed
+            && let Ok(updated) = serde_json::to_string(&rules)
+        {
+            conn.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES ('dynamicRules', ?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                rusqlite::params![updated, now],
+            )?;
+        }
+    }
+    conn.execute(
+        "INSERT INTO settings (key, value, updated_at) VALUES (?1, 'true', ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+        rusqlite::params![MIGRATE_DROP_DIRECT_ONLY_FLAG, now],
+    )?;
+    Ok(())
+}
+
 /// One-time migration: rename the default built-in rule-config group to the current
 /// 内置规则 label and pin the built-in rule config as the public default. Adding new
 /// items to the group later does not move the pinned default.
@@ -1653,6 +1705,7 @@ impl GuardDatabase {
         migrate_builtin_remote_configs(&conn)?;
         migrate_default_dynamic_rule(&conn)?;
         migrate_default_rule_display_name(&conn)?;
+        migrate_drop_direct_only_groups(&conn)?;
         migrate_builtin_remote_config_group(&conn)?;
         migrate_rule_source_group(&conn)?;
         migrate_builtin_group_label(&conn)?;
@@ -4836,6 +4889,63 @@ mod tests {
             loaded.dynamic_rules[0].source.group,
             crate::rule_center::DEFAULT_RULE_GROUP
         );
+    }
+
+    #[test]
+    fn migration_enables_drop_direct_only_groups_for_existing_rules() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        {
+            let conn = db.conn.lock().unwrap();
+            conn.execute(
+                "DELETE FROM settings WHERE key = 'migration.drop_direct_only_groups.v1'",
+                [],
+            )
+            .unwrap();
+            let mut rule = crate::rule_center::default_dynamic_rule();
+            rule.profile.drop_direct_only_groups = false;
+            conn.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES ('dynamicRules', ?1, 0)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                rusqlite::params![serde_json::to_string(&vec![rule]).unwrap()],
+            )
+            .unwrap();
+            migrate_drop_direct_only_groups(&conn).unwrap();
+        }
+        let loaded = db.load_settings(&RuntimeSettings::default());
+        assert!(loaded.dynamic_rules[0].profile.drop_direct_only_groups);
+    }
+
+    #[test]
+    fn migration_keeps_user_disabled_drop_direct_only_groups() {
+        let db = GuardDatabase::open(":memory:").unwrap();
+        {
+            let conn = db.conn.lock().unwrap();
+            conn.execute(
+                "DELETE FROM settings WHERE key = 'migration.drop_direct_only_groups.v1'",
+                [],
+            )
+            .unwrap();
+            let mut rule = crate::rule_center::default_dynamic_rule();
+            rule.profile.drop_direct_only_groups = false;
+            conn.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES ('dynamicRules', ?1, 0)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                rusqlite::params![serde_json::to_string(&vec![rule]).unwrap()],
+            )
+            .unwrap();
+            migrate_drop_direct_only_groups(&conn).unwrap();
+            // 用户在迁移后主动关闭，再次启动不应被重新打开。
+            let mut disabled = crate::rule_center::default_dynamic_rule();
+            disabled.profile.drop_direct_only_groups = false;
+            conn.execute(
+                "UPDATE settings SET value = ?1 WHERE key = 'dynamicRules'",
+                rusqlite::params![serde_json::to_string(&vec![disabled]).unwrap()],
+            )
+            .unwrap();
+            migrate_drop_direct_only_groups(&conn).unwrap();
+        }
+        let loaded = db.load_settings(&RuntimeSettings::default());
+        assert!(!loaded.dynamic_rules[0].profile.drop_direct_only_groups);
     }
 
     #[test]

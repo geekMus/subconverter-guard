@@ -89,7 +89,7 @@ impl Default for RulePostprocessProfile {
             region_aliases: Vec::new(),
             extra_rules: Vec::new(),
             removed_groups: Vec::new(),
-            drop_direct_only_groups: false,
+            drop_direct_only_groups: true,
         }
     }
 }
@@ -2936,5 +2936,53 @@ rules:
             .filter_map(Value::as_str)
             .collect();
         assert_eq!(main_members, vec!["DIRECT", "HK-01"]);
+    }
+
+    #[test]
+    fn default_profile_enables_direct_only_group_cleanup() {
+        let profile = RulePostprocessProfile::default();
+        assert!(
+            profile.drop_direct_only_groups,
+            "默认应开启「移除仅含 DIRECT 的策略组」"
+        );
+        // 与请求路径一致地把 profile 映射为运行配置，验证默认开启会真实清理输出。
+        let cfg = RegionPolicyConfig {
+            conflict: ConflictPolicy::NameFirst,
+            priority: Vec::new(),
+            geo_fallback: false,
+            naming_format: profile.region_naming_format.clone(),
+            fallback_name: profile.region_fallback_name.clone(),
+            fallback_enabled: profile.region_fallback_enabled,
+            prune_unused: profile.region_prune_unused,
+            group_template: Some(profile.region_group_template.clone()),
+            selectors: Some(profile.region_selectors.clone()),
+            aliases: profile.region_aliases.clone(),
+            extra_rules: profile.extra_rules.clone(),
+            removed_groups: profile.removed_groups.clone(),
+            drop_direct_only_groups: profile.drop_direct_only_groups,
+        };
+        let yaml = r#"
+proxies:
+  - { name: HK-01, type: ss, server: 1.1.1.1, port: 443 }
+proxy-groups:
+  - name: Main
+    type: select
+    proxies: [DirectOnly, DIRECT, HK-01]
+  - name: DirectOnly
+    type: select
+    proxies: [DIRECT]
+rules:
+  - DOMAIN-SUFFIX,example.com,DirectOnly
+  - MATCH,Main
+"#;
+        let (doc, _) = process(yaml, &HashMap::new(), &cfg);
+        let doc = doc.expect("默认配置应能处理 Clash 文档");
+        let rendered = serde_yaml::to_string(&doc).unwrap();
+        assert!(!rendered.contains("DirectOnly"), "{rendered}");
+        assert!(
+            rendered.contains("DOMAIN-SUFFIX,example.com,DIRECT"),
+            "{rendered}"
+        );
+        assert_eq!(group_members(&doc, "Main").join("|"), "DIRECT|HK-01");
     }
 }
