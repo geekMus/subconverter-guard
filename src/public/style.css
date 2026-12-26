@@ -2357,6 +2357,185 @@ html.pub-textarea-resizing body {
   line-height: 1.45;
 }
 
+.pub-quick-import {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: stretch;
+  gap: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--pub-line);
+  border-radius: 12px;
+  background: var(--pub-panel-bg);
+}
+
+.pub-quick-import__main {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pub-quick-import__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pub-quick-import__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--pub-ink);
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.pub-quick-import__icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--pub-muted);
+}
+
+.pub-quick-import__source {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border: 1px solid var(--pub-line);
+  border-radius: 999px;
+  background: var(--pub-field-bg);
+  color: var(--pub-muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.pub-quick-import__source.is-short {
+  border-color: color-mix(in srgb, var(--pub-accent) 30%, transparent);
+  background: var(--pub-accent-fog);
+  color: var(--pub-accent-strong);
+}
+
+.pub-quick-import__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pub-import-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--pub-line);
+  border-radius: 10px;
+  background: var(--pub-field-bg);
+  color: var(--pub-ink-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    border-color 0.16s var(--pub-ease),
+    background-color 0.16s var(--pub-ease),
+    color 0.16s var(--pub-ease);
+}
+
+.pub-import-btn__icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.pub-import-btn.is-matched {
+  border-color: color-mix(in srgb, var(--pub-accent) 40%, var(--pub-line));
+  background: var(--pub-accent-fog);
+  color: var(--pub-accent-strong);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pub-import-btn:hover {
+    border-color: var(--pub-btn-secondary-border);
+    background: var(--pub-btn-secondary-hover);
+    color: var(--pub-accent-strong);
+  }
+}
+
+.pub-import-btn:focus-visible {
+  outline: 2px solid var(--pub-accent);
+  outline-offset: 2px;
+}
+
+.pub-quick-import__hint {
+  margin: 0;
+  color: var(--pub-muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.pub-quick-import__qr {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.pub-qr-frame {
+  padding: 9px;
+  border: 1px solid var(--pub-line);
+  border-radius: 12px;
+  background: #ffffff;
+  line-height: 0;
+}
+
+.pub-qr-svg {
+  display: block;
+  width: 120px;
+  height: 120px;
+}
+
+.pub-quick-import__qr-caption {
+  color: var(--pub-muted);
+  font-size: 11.5px;
+  line-height: 1.3;
+}
+
+.pub-qr-fallback {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 144px;
+  min-height: 140px;
+  padding: 12px;
+  border: 1px dashed var(--pub-line-strong);
+  border-radius: 12px;
+  background: var(--pub-field-bg);
+  text-align: center;
+}
+
+.pub-qr-fallback__icon {
+  width: 22px;
+  height: 22px;
+  color: var(--pub-muted);
+}
+
+.pub-qr-fallback__text {
+  color: var(--pub-muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
 /* ---------------------------------------------------------------------------
    Public Rule Inspector (Same 860px Unified Sheet Grammar)
    --------------------------------------------------------------------------- */
@@ -3284,6 +3463,28 @@ html.dark .pub-safety-item {
   .pub-output .pub-copy-btn.el-button {
     width: 100%;
     height: 42px;
+  }
+
+  .pub-quick-import {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    padding: 13px;
+  }
+
+  .pub-import-btn {
+    height: 42px;
+    font-size: 12.5px;
+  }
+
+  .pub-qr-svg {
+    width: 144px;
+    height: 144px;
+  }
+
+  .pub-qr-fallback {
+    width: 100%;
+    min-height: auto;
+    padding: 12px 14px;
   }
 
   .pub-inspect-source-row {

@@ -34,7 +34,7 @@ use crate::models::{
 };
 use crate::short_links::{
     CreateShortLinkError, SHORT_LINK_MAX_TTL_DAYS, create_short_link_record,
-    find_source_cycle_for_target, normalize_public_base_url, normalize_short_link_target,
+    find_source_cycle_for_target, normalize_admin_short_link_target, normalize_public_base_url,
     normalize_ttl_days, own_gateway_authorities, sanitize_short_link_note, short_link_expiry,
 };
 use crate::upstream::{Backend, encrypt_token, probe_backend};
@@ -1383,7 +1383,9 @@ pub async fn create_short_link_handler(
         return r;
     }
     let settings = state.get_settings();
-    if let Ok(normalized) = normalize_short_link_target(&input.target_path) {
+    if let Ok(normalized) = normalize_admin_short_link_target(&input.target_path)
+        && !normalized.starts_with("/agg/")
+    {
         let own = own_gateway_authorities(
             &headers,
             &settings,

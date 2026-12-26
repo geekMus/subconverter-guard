@@ -1,11 +1,16 @@
 import type {
   AggProfileInput,
   AggProfileListResponse,
+  AggProfileLogsResponse,
+  AggProfileNodesResponse,
+  AggProfilePreviewResponse,
+  AggProfileStatsResponse,
   AggProfileView,
   AggRefreshAllResponse,
   AggRefreshResult,
   AggSourceInput,
   AggSourceListResponse,
+  AggSourceNodesResponse,
   AggSourceView,
   AlertSettingsInput,
   AlertSettingsView,
@@ -562,9 +567,17 @@ export const api = {
     request<AggRefreshResult>(`/api/admin/aggregation/sources/${id}/refresh`, {
       method: "POST",
     }),
-  refreshAllAggSources: () =>
+  refreshAllAggSources: (sourceIds?: number[]) =>
     request<AggRefreshAllResponse>("/api/admin/aggregation/sources/refresh", {
       method: "POST",
+      ...(sourceIds && sourceIds.length > 0 ? { body: JSON.stringify({ sourceIds }) } : {}),
+    }),
+  aggSourceNodes: (id: number) =>
+    request<AggSourceNodesResponse>(`/api/admin/aggregation/sources/${id}/nodes`),
+  reorderAggSources: (ids: number[]) =>
+    request<{ ok: boolean }>("/api/admin/aggregation/sources/reorder", {
+      method: "PUT",
+      body: JSON.stringify({ ids }),
     }),
   aggProfiles: () => request<AggProfileListResponse>("/api/admin/aggregation/profiles"),
   createAggProfile: (payload: AggProfileInput) =>
@@ -582,5 +595,40 @@ export const api = {
   resetAggProfileToken: (id: number) =>
     request<AggProfileView>(`/api/admin/aggregation/profiles/${id}/reset-token`, {
       method: "POST",
+    }),
+  aggProfileNodes: (id: number) =>
+    request<AggProfileNodesResponse>(`/api/admin/aggregation/profiles/${id}/nodes`),
+  aggProfileStats: (id: number) =>
+    request<AggProfileStatsResponse>(`/api/admin/aggregation/profiles/${id}/stats`),
+  aggProfileLogs: (
+    id: number,
+    params: { page?: number; pageSize?: number; via?: string; query?: string } = {},
+  ) => {
+    const qs = new URLSearchParams();
+    if (params.page) qs.set("page", String(params.page));
+    if (params.pageSize) qs.set("pageSize", String(params.pageSize));
+    if (params.via) qs.set("via", params.via);
+    if (params.query) qs.set("query", params.query);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request<AggProfileLogsResponse>(`/api/admin/aggregation/profiles/${id}/logs${suffix}`);
+  },
+  clearAggProfileLogs: (id: number) =>
+    request<{ ok: boolean; deleted: number }>(`/api/admin/aggregation/profiles/${id}/logs`, {
+      method: "DELETE",
+    }),
+  clearAggProfileShortLinks: (id: number) =>
+    request<{ ok: boolean; deleted: number }>(
+      `/api/admin/aggregation/profiles/${id}/short-links`,
+      { method: "DELETE" },
+    ),
+  previewAggProfile: (payload: AggProfileInput) =>
+    request<AggProfilePreviewResponse>("/api/admin/aggregation/profiles/preview", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  reorderAggProfiles: (ids: number[]) =>
+    request<{ ok: boolean }>("/api/admin/aggregation/profiles/reorder", {
+      method: "PUT",
+      body: JSON.stringify({ ids }),
     }),
 };

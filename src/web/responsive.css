@@ -1028,11 +1028,8 @@
     margin: 0;
     padding: 0 8px;
   }
-  .st-conv-top-actions .el-button.st-btn:last-child,
-  .st-conv-top-actions .st-conv-auto-update {
-    grid-column: 1 / -1;
-  }
   .st-conv-top-actions .el-button.st-btn:last-child {
+    grid-column: 1 / -1;
     order: -1;
   }
   .st-auto-grid {

@@ -261,7 +261,7 @@ const subscriptionDetail = ref<{ open: boolean; item: SubscriptionInsight | null
   key: null,
 });
 const blacklistRef = ref<InstanceType<typeof BlacklistView> | null>(null);
-const publicFocusSection = ref<"" | "shortlink" | "services">("");
+const publicFocusSection = ref<"" | "shortlink" | "services" | "base-url">("");
 
 const banModal = ref<{
   open: boolean;
@@ -456,7 +456,7 @@ function goChangePassword() {
   selectTab("system", scrollToPasswordSection);
 }
 
-function openPublicSettings(section: "services" | "shortlink" = "services") {
+function openPublicSettings(section: "services" | "shortlink" | "base-url" = "services") {
   selectTab("public", () => {
     publicFocusSection.value = section;
   });
@@ -901,6 +901,7 @@ onBeforeUnmount(() => {
             key="aggregates"
             @notify="notify"
             @open-public-settings="openPublicSettings"
+            @open-sources="selectTab('sources')"
           />
 
           <BackendsView

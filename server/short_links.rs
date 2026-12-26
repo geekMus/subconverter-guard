@@ -219,8 +219,151 @@ pub fn normalize_short_link_target(raw: &str) -> Result<String, String> {
     Ok(normalized)
 }
 
+fn is_valid_agg_token(token: &str) -> bool {
+    (16..=64).contains(&token.len())
+        && token
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+}
+
+fn parse_agg_token_from_path(raw_path: &str) -> Option<String> {
+    let token = raw_path.strip_prefix("/agg/")?;
+    if token.is_empty() || token.contains('/') {
+        return None;
+    }
+    let normalized = token.to_ascii_lowercase();
+    is_valid_agg_token(&normalized).then_some(normalized)
+}
+
+/// Admin-only short-link target validation. Supports both standard `/sub?...`
+/// conversion links and direct `/agg/<token>[?target=...]` aggregate links.
+pub fn normalize_admin_short_link_target(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("转换链接不能为空".into());
+    }
+    if trimmed.len() > SHORT_LINK_TARGET_MAX_LEN {
+        return Err(format!(
+            "转换链接过长（最多 {SHORT_LINK_TARGET_MAX_LEN} 个字符）"
+        ));
+    }
+    if trimmed
+        .chars()
+        .any(|ch| ch.is_control() || ch.is_whitespace())
+        || trimmed.contains('#')
+    {
+        return Err("转换链接包含不允许的空白或片段".into());
+    }
+    let maybe_path_query = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        let parsed = Url::parse(trimmed).map_err(|_| "转换链接格式不正确".to_string())?;
+        if parsed.fragment().is_some() {
+            return Err("转换链接不能包含 # 片段".into());
+        }
+        (
+            parsed.path().to_string(),
+            parsed.query().unwrap_or("").to_string(),
+        )
+    } else if trimmed.starts_with('/') && !trimmed.starts_with("//") {
+        match trimmed.split_once('?') {
+            Some((path, query)) => (path.to_string(), query.to_string()),
+            None => (trimmed.to_string(), String::new()),
+        }
+    } else {
+        return normalize_short_link_target(raw);
+    };
+
+    let (path, query) = maybe_path_query;
+    if path.starts_with("/agg/") {
+        let Some(token) = parse_agg_token_from_path(&path) else {
+            return Err("聚合订阅令牌格式不正确".into());
+        };
+        if query.is_empty() {
+            return Ok(format!("/agg/{token}"));
+        }
+        let mut clean_pairs = Vec::new();
+        for (key, value) in url::form_urlencoded::parse(query.as_bytes()) {
+            let lower = key.to_ascii_lowercase();
+            if lower != "target" && lower != "format" {
+                return Err(format!("转换链接包含不支持的参数：{key}"));
+            }
+            let val = value.trim().to_ascii_lowercase();
+            if val.is_empty()
+                || !val
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+            {
+                return Err("目标格式 target 格式不正确".into());
+            }
+            clean_pairs.push((lower, val));
+        }
+        if clean_pairs.is_empty() {
+            return Ok(format!("/agg/{token}"));
+        }
+        let mut ser = url::form_urlencoded::Serializer::new(String::new());
+        for (k, v) in clean_pairs {
+            ser.append_pair(&k, &v);
+        }
+        return Ok(format!("/agg/{token}?{}", ser.finish()));
+    }
+    normalize_short_link_target(raw)
+}
+
+/// Extract an aggregate profile token from either a direct `/agg/<token>` path
+/// or a `/sub?...&url=.../agg/<token>...` conversion link.
+pub fn extract_agg_token_from_target(target_path: &str) -> Option<String> {
+    let trimmed = target_path.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let (path, query) = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        let parsed = Url::parse(trimmed).ok()?;
+        (
+            parsed.path().to_string(),
+            parsed.query().unwrap_or("").to_string(),
+        )
+    } else if trimmed.starts_with('/') && !trimmed.starts_with("//") {
+        match trimmed.split_once('?') {
+            Some((path, query)) => (path.to_string(), query.to_string()),
+            None => (trimmed.to_string(), String::new()),
+        }
+    } else {
+        return None;
+    };
+    if let Some(token) = parse_agg_token_from_path(&path) {
+        return Some(token);
+    }
+    if path == "/sub" && !query.is_empty() {
+        for (key, value) in url::form_urlencoded::parse(query.as_bytes()) {
+            if !key.eq_ignore_ascii_case("url") {
+                continue;
+            }
+            for raw_part in value.split('|') {
+                let decoded = decode_source_query_cow(raw_part.trim());
+                if let Some(token) = extract_direct_agg_token(&decoded) {
+                    return Some(token);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Extract an aggregate profile token from a single upstream URL string.
+pub fn extract_direct_agg_token(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        let parsed = Url::parse(trimmed).ok()?;
+        parse_agg_token_from_path(parsed.path())
+    } else if trimmed.starts_with('/') && !trimmed.starts_with("//") {
+        let path = trimmed.split_once('?').map(|(p, _)| p).unwrap_or(trimmed);
+        parse_agg_token_from_path(path)
+    } else {
+        None
+    }
+}
+
 /// Split a normalized target path into (path, query). Callers always pass the
-/// output of normalize_short_link_target (or a previously stored value).
+/// output of normalize_short_link_target / normalize_admin_short_link_target.
 pub fn split_target_path(target_path: &str) -> (&str, &str) {
     target_path
         .split_once('?')
@@ -266,8 +409,8 @@ pub enum CreateShortLinkError {
     Database(String),
 }
 
-/// Shared creation path for both admin and public handlers. The target is
-/// validated here so no handler can persist a non-/sub destination.
+/// Shared creation path for both admin and public handlers. Admin callers may
+/// point at `/sub?...` or `/agg/<token>[?target=...]`.
 pub fn create_short_link_record(
     db: &GuardDatabase,
     target_path: &str,
@@ -277,9 +420,12 @@ pub fn create_short_link_record(
     default_ttl_days: i64,
     now: i64,
 ) -> Result<ShortLinkRecord, CreateShortLinkError> {
-    let target = normalize_short_link_target(target_path).map_err(CreateShortLinkError::Invalid)?;
+    let target = normalize_admin_short_link_target(target_path)
+        .map_err(CreateShortLinkError::Invalid)?;
     let ttl = normalize_ttl_days(ttl_days, default_ttl_days).map_err(CreateShortLinkError::Invalid)?;
     let note = sanitize_short_link_note(note);
+    let agg_profile_id = extract_agg_token_from_target(&target)
+        .and_then(|tok| db.find_agg_profile_id_by_token(&tok).ok().flatten());
     let code = match custom_code.map(str::trim).filter(|value| !value.is_empty()) {
         Some(raw) => {
             let code = validate_short_link_code(raw).map_err(CreateShortLinkError::Invalid)?;
@@ -311,7 +457,7 @@ pub fn create_short_link_record(
         }
     };
     let expires_at = short_link_expiry(now, ttl);
-    db.insert_short_link(&code, &target, &note, ttl, expires_at, now)
+    db.insert_short_link_with_profile(&code, &target, &note, ttl, expires_at, now, agg_profile_id)
         .map_err(|e| CreateShortLinkError::Database(e.to_string()))
 }
 
@@ -439,6 +585,7 @@ pub fn own_gateway_authorities(
     {
         push(authority_from_host_header(forwarded));
     }
+    push(authority_from_url(&settings.public_base_url));
     push(authority_from_url(&settings.short_link_public_base_url));
     push(authority_from_url(&settings.node_mask_public_base_url));
     if let Some(port) = bind_port {
@@ -889,5 +1036,37 @@ mod tests {
         assert_eq!(request_forward_depth(&headers), 3);
         headers.insert(SUBGATE_DEPTH_HEADER, axum::http::HeaderValue::from_static("bad"));
         assert_eq!(request_forward_depth(&headers), 0);
+    }
+
+    #[test]
+    fn admin_short_link_accepts_agg_targets_and_extracts_tokens() {
+        let token = "23456789abcdefghjkmnpqrs";
+        assert_eq!(
+            normalize_admin_short_link_target(&format!("/agg/{token}")).unwrap(),
+            format!("/agg/{token}")
+        );
+        assert_eq!(
+            normalize_admin_short_link_target(&format!(
+                "https://sub.example.com/agg/{token}?target=SingBox"
+            ))
+            .unwrap(),
+            format!("/agg/{token}?target=singbox")
+        );
+        assert!(normalize_admin_short_link_target("/agg/short").is_err());
+        assert!(normalize_admin_short_link_target(&format!("/agg/{token}?foo=bar")).is_err());
+        // Public normalizer stays strictly /sub-only.
+        assert!(normalize_short_link_target(&format!("/agg/{token}")).is_err());
+
+        assert_eq!(
+            extract_agg_token_from_target(&format!("/agg/{token}?target=clash")).as_deref(),
+            Some(token)
+        );
+        assert_eq!(
+            extract_agg_token_from_target(&format!(
+                "/sub?target=auto&url=https%3A%2F%2Fsub.example.com%2Fagg%2F{token}%3Ftarget%3Dbase64"
+            ))
+            .as_deref(),
+            Some(token)
+        );
     }
 }

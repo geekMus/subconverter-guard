@@ -1251,6 +1251,9 @@ export interface AggSourceListResponse {
   defaultRefreshIntervalMinutes: number;
 }
 
+export type AggOutputFormat = "auto" | "clash" | "singbox" | "base64" | "uri";
+export type AggNodeSort = "default" | "region" | "name";
+
 export interface AggSourceInput {
   name?: string;
   url?: string;
@@ -1258,6 +1261,7 @@ export interface AggSourceInput {
   note?: string;
   enabled?: boolean;
   refreshIntervalMinutes?: number;
+  skipFetch?: boolean;
 }
 
 export interface AggRefreshResult {
@@ -1291,8 +1295,15 @@ export interface AggProfileView {
   includeKeywords: string;
   excludeKeywords: string;
   regionGroups: boolean;
+  prefixSourceName: boolean;
+  dedupNodes: boolean;
+  nodeSort: AggNodeSort;
+  ruleConfigUrl: string;
   nodeCount: number;
   groups: AggProfileGroup[];
+  shortLinkCount: number;
+  activeShortLinkCount: number;
+  issuedLinkCount: number;
   lastAccessAt: number | null;
   accessCount: number;
   createdAt: number;
@@ -1310,5 +1321,127 @@ export interface AggProfileInput {
   includeKeywords?: string;
   excludeKeywords?: string;
   regionGroups?: boolean;
+  prefixSourceName?: boolean;
+  dedupNodes?: boolean;
+  nodeSort?: AggNodeSort;
+  ruleConfigUrl?: string;
   enabled?: boolean;
+}
+
+export interface AggProfileAccessLog {
+  id: number;
+  profileId: number;
+  ts: number;
+  clientIp: string;
+  userAgent: string;
+  format: string;
+  via: "direct" | "short_link" | "convert" | string;
+  shortCode: string;
+  ruleUrl: string;
+  nodeCount: number;
+  status: number;
+}
+
+export interface AggProfileDailyTrendItem {
+  date: string;
+  count: number;
+}
+
+export interface AggProfileStatsResponse {
+  profileId: number;
+  profileName: string;
+  directLink: string;
+  directLinkEnabled: boolean;
+  issuedLinkCount: number;
+  activeShortLinkCount: number;
+  totalShortLinkCount: number;
+  totalAccessCount: number;
+  lastAccessAt: number | null;
+  access24h: number;
+  access7d: number;
+  uniqueIps7d: number;
+  uniqueIpsTotal: number;
+  byFormat: AggFacetItem[];
+  byVia: AggFacetItem[];
+  dailyTrend: AggProfileDailyTrendItem[];
+  shortLinks: ShortLinkRecord[];
+}
+
+export interface AggProfileLogsResponse {
+  items: AggProfileAccessLog[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface AggNodeItem {
+  index: number;
+  name: string;
+  protocol: string;
+  server: string;
+  port: number | null;
+  region: string;
+  regionCode: string;
+  network: string;
+  tls: boolean;
+  isInfoNode: boolean;
+  clashSupported: boolean;
+  sourceId: number;
+  sourceName: string;
+}
+
+export interface AggFacetItem {
+  name: string;
+  count: number;
+}
+
+export interface AggRegionFacetItem {
+  name: string;
+  code: string;
+  count: number;
+}
+
+export interface AggSourceFacetItem {
+  id: number;
+  name: string;
+  count: number;
+}
+
+export interface AggSourceNodesResponse {
+  sourceId: number;
+  sourceName: string;
+  format: string;
+  lastFetchAt: number | null;
+  total: number;
+  supportedCount: number;
+  infoCount: number;
+  protocols: AggFacetItem[];
+  regions: AggRegionFacetItem[];
+  nodes: AggNodeItem[];
+}
+
+export interface AggProfileNodesResponse {
+  profileId: number;
+  profileName: string;
+  totalRaw: number;
+  total: number;
+  filteredOutCount: number;
+  dedupedCount: number;
+  protocols: AggFacetItem[];
+  regions: AggRegionFacetItem[];
+  sources: AggSourceFacetItem[];
+  nodes: AggNodeItem[];
+  truncated: boolean;
+}
+
+export interface AggProfilePreviewResponse {
+  totalRaw: number;
+  total: number;
+  filteredOutCount: number;
+  dedupedCount: number;
+  protocols: AggFacetItem[];
+  regions: AggRegionFacetItem[];
+  sources: AggSourceFacetItem[];
+  nodes: AggNodeItem[];
+  truncated: boolean;
 }

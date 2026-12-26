@@ -8,10 +8,12 @@ import {
   CircleCheck,
   ClipboardPaste,
   Copy,
+  ExternalLink,
   Info,
   Link2,
   Monitor,
   Moon,
+  QrCode,
   RefreshCw,
   RotateCcw,
   ScanSearch,
@@ -20,6 +22,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
+  Smartphone,
   Sun,
   TriangleAlert,
   X,
@@ -50,6 +53,7 @@ import { copyToClipboard } from "../web/clipboard";
 import { POPUP_OFFSET } from "../web/popupOffset";
 import { useCopyFeedback } from "../web/composables/useCopyFeedback";
 import { installProjectAttribution } from "../web/project";
+import { generateQrSvg } from "@shared/qrcode";
 import LocaleToggle from "../web/components/ui/LocaleToggle.vue";
 import TabPanelTransition from "../web/components/ui/TabPanelTransition.vue";
 import { getRequestedThemePreference, setThemePreference, themePreference } from "../web/theme";
@@ -449,6 +453,101 @@ const shortRenewalHint = computed(() => {
     : t("固定 {days} 天，不自动续期", { days });
 });
 const outputReady = computed(() => Boolean(longUrl.value || shortUrl.value));
+
+function utf8ToBase64(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]!);
+  return btoa(binary);
+}
+
+const activeImportUrl = computed(() => shortUrl.value || longUrl.value);
+const importProfileName = computed(() => form.filename.trim() || brandName.value || "Subgate");
+const qrData = computed(() =>
+  activeImportUrl.value ? generateQrSvg(activeImportUrl.value) : null,
+);
+
+interface QuickImportItem {
+  key: string;
+  label: string;
+  href: string;
+  external?: boolean;
+  matched: boolean;
+}
+
+const quickImportItems = computed<QuickImportItem[]>(() => {
+  const url = activeImportUrl.value;
+  if (!url) return [];
+  const name = importProfileName.value;
+  const encUrl = encodeURIComponent(url);
+  const encName = encodeURIComponent(name);
+  const clashItem: QuickImportItem = {
+    key: "clash",
+    label: "Clash / Verge",
+    href: `clash://install-config?url=${encUrl}&name=${encName}`,
+    matched: form.targetKey === "clash" || form.targetKey === "clashr",
+  };
+  const shadowrocketItem: QuickImportItem = {
+    key: "shadowrocket",
+    label: "Shadowrocket",
+    href: `sub://${utf8ToBase64(url)}#${encName}`,
+    matched: form.targetKey === "mixed",
+  };
+  const singboxItem: QuickImportItem = {
+    key: "singbox",
+    label: "Sing-Box",
+    href: `sing-box://import-remote-profile?url=${encUrl}#${encName}`,
+    matched: form.targetKey === "singbox",
+  };
+  const openItem: QuickImportItem = {
+    key: "open",
+    label: t("浏览器打开"),
+    href: url,
+    external: true,
+    matched: false,
+  };
+  if (form.targetKey.startsWith("surge")) {
+    return [
+      {
+        key: "surge",
+        label: "Surge",
+        href: `surge:///install-config?url=${encUrl}`,
+        matched: true,
+      },
+      clashItem,
+      shadowrocketItem,
+      openItem,
+    ];
+  }
+  if (form.targetKey === "loon") {
+    return [
+      {
+        key: "loon",
+        label: "Loon",
+        href: `loon://import?sub=${encUrl}`,
+        matched: true,
+      },
+      clashItem,
+      shadowrocketItem,
+      openItem,
+    ];
+  }
+  if (form.targetKey === "quanx") {
+    const resource = JSON.stringify({ server_remote: [`${url}, tag=${name}`] });
+    return [
+      {
+        key: "quanx",
+        label: "Quantumult X",
+        href: `quantumult-x:///add-resource?remote-resource=${encodeURIComponent(resource)}`,
+        matched: true,
+      },
+      clashItem,
+      shadowrocketItem,
+      openItem,
+    ];
+  }
+  return [clashItem, shadowrocketItem, singboxItem, openItem];
+});
 const canReset = computed(
   () =>
     !isDefaultForm.value ||
@@ -1796,7 +1895,75 @@ onMounted(async () => {
                       </el-text>
                     </div>
 
-                    <div v-if="longUrl && !shortUrl && shortLinkAvailable && !creatingShort" class="pub-output__alt">
+                    <div v-if="quickImportItems.length > 0" class="pub-quick-import">
+                      <div class="pub-quick-import__main">
+                        <div class="pub-quick-import__head">
+                          <span class="pub-quick-import__title">
+                            <Smartphone class="pub-quick-import__icon" aria-hidden="true" />
+                            <span>{{ t("一键导入客户端") }}</span>
+                          </span>
+                          <span class="pub-quick-import__source" :class="{ 'is-short': Boolean(shortUrl) }">
+                            {{ shortUrl ? t("基于短链") : t("基于完整链接") }}
+                          </span>
+                        </div>
+                        <div class="pub-quick-import__grid">
+                          <a
+                            v-for="item in quickImportItems"
+                            :key="item.key"
+                            :href="item.href"
+                            :target="item.external ? '_blank' : undefined"
+                            :rel="item.external ? 'noopener noreferrer' : undefined"
+                            class="pub-import-btn"
+                            :class="{ 'is-matched': item.matched }"
+                          >
+                            <ExternalLink class="pub-import-btn__icon" aria-hidden="true" />
+                            <span>{{ item.label }}</span>
+                          </a>
+                        </div>
+                        <p class="pub-quick-import__hint">
+                          {{
+                            shortUrl
+                              ? t("二维码与一键导入均使用短链，避免暴露原始订阅地址。")
+                              : shortLinkAvailable
+                                ? t("点击按钮唤起本地客户端导入；如需隐藏原地址，可先转为短链。")
+                                : t("点击按钮唤起本地客户端导入。")
+                          }}
+                        </p>
+                      </div>
+
+                      <div class="pub-quick-import__qr">
+                        <template v-if="qrData">
+                          <div class="pub-qr-frame">
+                            <svg
+                              :viewBox="`0 0 ${qrData.size} ${qrData.size}`"
+                              class="pub-qr-svg"
+                              shape-rendering="crispEdges"
+                              role="img"
+                              :aria-label="t('订阅链接二维码')"
+                            >
+                              <rect width="100%" height="100%" fill="#ffffff" />
+                              <path :d="qrData.path" fill="#0b1220" />
+                            </svg>
+                          </div>
+                          <span class="pub-quick-import__qr-caption">{{ t("扫码订阅") }}</span>
+                        </template>
+                        <div v-else class="pub-qr-fallback">
+                          <QrCode class="pub-qr-fallback__icon" aria-hidden="true" />
+                          <span class="pub-qr-fallback__text">{{ t("链接较长，转为短链后可扫码") }}</span>
+                          <button
+                            v-if="shortLinkAvailable && !creatingShort"
+                            type="button"
+                            class="pub-inline-action"
+                            @click="generateShort"
+                          >
+                            <Scissors aria-hidden="true" />
+                            <span>{{ t("转为短链") }}</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div v-if="longUrl && !shortUrl && shortLinkAvailable && !creatingShort && Boolean(qrData)" class="pub-output__alt">
                       <span>{{ t("想隐藏原始订阅链接？") }}</span>
                       <button
                         type="button"

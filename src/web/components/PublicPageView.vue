@@ -83,7 +83,7 @@ import UiStateSwitch from "./ui/UiStateSwitch.vue";
 
 const props = defineProps<{
   version?: string;
-  focusSection?: "" | "shortlink" | "services";
+  focusSection?: "" | "shortlink" | "services" | "base-url";
 }>();
 
 const emit = defineEmits<{
@@ -178,13 +178,15 @@ const publicServiceStatusClass = computed(() => {
   return "st-pill--warn";
 });
 let focusSectionTimer: number | null = null;
+const baseUrlSpotlight = ref(false);
+let spotlightTimer: number | null = null;
 
 const VALIDATED_FIELDS = [
   "brandName",
   "brandIcon",
   "shortLinkDefaultTtlDays",
   "shortLinkCreatePerMinute",
-  "shortLinkPublicBaseUrl",
+  "publicBaseUrl",
   "remoteConfigTagPalette",
 ] as const;
 
@@ -238,19 +240,27 @@ async function scrollToFirstError() {
 }
 
 function clearFocusSectionTimer() {
-  if (focusSectionTimer === null) return;
-  window.clearTimeout(focusSectionTimer);
-  focusSectionTimer = null;
+  if (focusSectionTimer !== null) {
+    window.clearTimeout(focusSectionTimer);
+    focusSectionTimer = null;
+  }
+  if (spotlightTimer !== null) {
+    window.clearTimeout(spotlightTimer);
+    spotlightTimer = null;
+  }
 }
 
 function focusRequestedSection() {
   if (!props.focusSection || !loaded.value) return;
+  const requested = props.focusSection;
   const targetId =
-    props.focusSection === "shortlink"
-      ? "public-shortlink"
-      : props.focusSection === "services"
-        ? "public-services"
-        : "";
+    requested === "base-url"
+      ? "public-base-url-field"
+      : requested === "shortlink"
+        ? "public-shortlink"
+        : requested === "services"
+          ? "public-services"
+          : "";
   if (targetId) {
     moreSettingsOpen.value = true;
     emit("focusConsumed");
@@ -261,6 +271,13 @@ function focusRequestedSection() {
         document
           .getElementById(targetId)
           ?.scrollIntoView({ block: "center", behavior: "smooth" });
+        if (requested === "base-url") {
+          baseUrlSpotlight.value = true;
+          spotlightTimer = window.setTimeout(() => {
+            spotlightTimer = null;
+            baseUrlSpotlight.value = false;
+          }, 2400);
+        }
       }, revealDelayMs());
     });
     return;
@@ -1355,7 +1372,13 @@ async function loadSettings() {
   loadingSettings.value = true;
   loadError.value = "";
   try {
-    const settings = { ...DEFAULT_SETTINGS, ...(await api.getSettings()) };
+    const raw = { ...DEFAULT_SETTINGS, ...(await api.getSettings()) };
+    const unifiedBase = (raw.publicBaseUrl || raw.shortLinkPublicBaseUrl || "").trim();
+    const settings = {
+      ...raw,
+      publicBaseUrl: unifiedBase,
+      shortLinkPublicBaseUrl: unifiedBase,
+    };
     commitSettings(settings);
     applyBranding(settings);
     loaded.value = true;
@@ -1383,7 +1406,7 @@ function collectSettingsErrors(): Record<string, string> {
   if (!inRange(f.shortLinkCreatePerMinute, 1, 1000)) {
     errors.shortLinkCreatePerMinute = t("创建频率需为 1–1000 的整数");
   }
-  const publicBase = f.shortLinkPublicBaseUrl.trim();
+  const publicBase = f.publicBaseUrl.trim();
   if (publicBase) {
     let valid = false;
     if (publicBase.length <= 512) {
@@ -1402,7 +1425,7 @@ function collectSettingsErrors(): Record<string, string> {
       }
     }
     if (!valid) {
-      errors.shortLinkPublicBaseUrl =
+      errors.publicBaseUrl =
         t("请填写 http(s)://域名[:端口] 格式的地址，不要带路径、参数或账号密码（最多 512 个字符）");
     }
   }
@@ -1439,18 +1462,20 @@ function collectSettingsErrors(): Record<string, string> {
 function settingsPayload(): RuntimeSettings {
   const f = form;
   const d = DEFAULT_SETTINGS;
+  const publicBase = f.publicBaseUrl.trim();
   return {
     ...f,
     brandName: f.brandName.trim(),
     brandIcon: f.brandIcon,
     versionProvider: f.versionProvider.trim(),
+    publicBaseUrl: publicBase,
     shortLinkDefaultTtlDays: inRange(f.shortLinkDefaultTtlDays, 1, 3650)
       ? f.shortLinkDefaultTtlDays
       : d.shortLinkDefaultTtlDays,
     shortLinkCreatePerMinute: inRange(f.shortLinkCreatePerMinute, 1, 1000)
       ? f.shortLinkCreatePerMinute
       : d.shortLinkCreatePerMinute,
-    shortLinkPublicBaseUrl: f.shortLinkPublicBaseUrl.trim(),
+    shortLinkPublicBaseUrl: publicBase,
     remoteConfigs: f.remoteConfigs.map((item) => ({
       group: item.group.trim(),
       label: item.label.trim(),
@@ -1492,7 +1517,7 @@ async function save() {
       : /色板/.test(message)
         ? "remoteConfigTagPalette"
         : /公开访问地址/.test(message)
-        ? "shortLinkPublicBaseUrl"
+        ? "publicBaseUrl"
         : /短链/.test(message)
           ? "shortLinkDefaultTtlDays"
           : /图标/.test(message)
@@ -2722,6 +2747,27 @@ onMounted(() => {
                   <p class="st-service-relation-note">
                     {{ t("依赖关系：短链服务需要订阅转换接口可用，公开短链创建接口还依赖公开页；已生成短链的 /d/* 访问只依赖短链服务与订阅转换接口。订阅转换接口与聚合订阅相互独立。") }}
                   </p>
+                  <div
+                    id="public-base-url-field"
+                    class="st-public-base-field"
+                    :class="{ 'is-spotlight': baseUrlSpotlight }"
+                  >
+                    <label class="st-label">{{ t("公开访问地址") }}</label>
+                    <el-input
+                      v-model="form.publicBaseUrl"
+                      :aria-label="t('公开访问地址')"
+                      class="mono"
+                      placeholder="https://sub.example.com"
+                      :class="{ 'st-field-invalid': Boolean(fieldErrors.publicBaseUrl) }"
+                      :aria-invalid="Boolean(fieldErrors.publicBaseUrl)"
+                    />
+                    <p v-if="fieldErrors.publicBaseUrl" class="st-field-error" role="alert">
+                      {{ fieldErrors.publicBaseUrl }}
+                    </p>
+                    <p v-else class="st-hint">
+                      {{ t("仅用于拼接对外展示、复制、二维码与一键导入链接（如 https://sub.example.com，不要带路径）；规则转换与后端数据交互直接绑定当前服务，不依赖此项。") }}
+                    </p>
+                  </div>
                   <div class="st-more-switches">
                     <article class="st-service-card st-service-card--page" :class="{ 'is-off': !form.publicPageEnabled }">
                       <div class="st-service-card-main">
@@ -2883,23 +2929,6 @@ onMounted(() => {
                         </p>
                         <p v-else class="st-hint">
                           {{ t("每个 IP 每分钟在公开页生成短链的次数上限；访问短链仍受访问限流保护") }}
-                        </p>
-                      </div>
-                      <div class="sm:col-span-2">
-                        <label class="st-label">{{ t("公开访问地址（可选）") }}</label>
-                        <el-input
-                          v-model="form.shortLinkPublicBaseUrl"
-                          :aria-label="t('公开访问地址')"
-                          class="mono"
-                          placeholder="https://sub.example.com"
-                          :class="{ 'st-field-invalid': Boolean(fieldErrors.shortLinkPublicBaseUrl) }"
-                          :aria-invalid="Boolean(fieldErrors.shortLinkPublicBaseUrl)"
-                        />
-                        <p v-if="fieldErrors.shortLinkPublicBaseUrl" class="st-field-error" role="alert">
-                          {{ fieldErrors.shortLinkPublicBaseUrl }}
-                        </p>
-                        <p v-else class="st-hint">
-                          {{ t("后台复制短链地址时使用，填写协议、域名和可选端口即可，不要带路径；留空则短链复制相对路径") }}
                         </p>
                       </div>
                     </div>
@@ -4027,6 +4056,20 @@ onMounted(() => {
 }
 .st-more-block-body {
   margin-top: 12px;
+}
+.st-public-base-field {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--st-line);
+  border-radius: 10px;
+  background: var(--st-bg-soft);
+  transition:
+    border-color 240ms var(--st-ease),
+    box-shadow 240ms var(--st-ease);
+}
+.st-public-base-field.is-spotlight {
+  border-color: var(--st-brand-line);
+  box-shadow: 0 0 0 3px var(--st-brand-soft);
 }
 .st-more-switches {
   display: grid;
