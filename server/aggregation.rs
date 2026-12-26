@@ -1260,19 +1260,22 @@ async fn refresh_source_inner(
     };
     let now = now_ms();
     let result = match fetch_source_remote(source, &state.outbound).await {
-        Ok(fetched) => state
-            .db
-            .with_conn(|conn| {
-                save_source_success_conn(
-                    conn,
-                    source.id,
-                    now,
-                    &fetched.format,
-                    &fetched.nodes,
-                    fetched.userinfo.as_ref(),
-                )
-            })
-            .map_err(|err| format!("保存订阅结果失败：{err}")),
+        Ok(mut fetched) => {
+            enrich_node_regions(state, &mut fetched.nodes).await;
+            state
+                .db
+                .with_conn(|conn| {
+                    save_source_success_conn(
+                        conn,
+                        source.id,
+                        now,
+                        &fetched.format,
+                        &fetched.nodes,
+                        fetched.userinfo.as_ref(),
+                    )
+                })
+                .map_err(|err| format!("保存订阅结果失败：{err}"))
+        }
         Err(error) => state
             .db
             .with_conn(|conn| save_source_error_conn(conn, source.id, now, &error))
@@ -1321,6 +1324,77 @@ fn node_passes_filters(name: &str, include: &[String], exclude: &[String]) -> bo
         return false;
     }
     true
+}
+
+/// 名称判断不出地区时优先使用刷新阶段缓存的服务器归属地（detail.sgRegion）。
+fn classify_node_region(node: &StoredNode) -> (String, String, u32) {
+    let (label, code, priority) = classify_region_full(&node.name);
+    if code != "OTHER" {
+        return (label, code, priority);
+    }
+    let Some(iso2) = node.detail.get("sgRegion").and_then(Value::as_str) else {
+        return (label, code, priority);
+    };
+    let Some(region) = crate::regions::region_by_iso2(iso2) else {
+        return (label, code, priority);
+    };
+    let region_label = AGG_REGION_GROUPS
+        .iter()
+        .find(|(code, _)| *code == region.iso2)
+        .map(|(_, label)| (*label).to_string())
+        .unwrap_or_else(|| format!("{} {}", region.flag, region.name_zh));
+    (region_label, region.iso2.clone(), region.priority)
+}
+
+/// 刷新订阅源时，仅对名称无法判断地区的节点做一次归属地查询，并把结果写回节点缓存。
+async fn enrich_node_regions(state: &AppState, nodes: &mut [StoredNode]) {
+    let settings = state.get_settings();
+    if !settings.region_policy_geo_fallback || settings.geo_mode.trim().eq_ignore_ascii_case("off") {
+        return;
+    }
+    let mut candidates: Vec<String> = Vec::new();
+    for node in nodes.iter() {
+        if classify_region_full(&node.name).1 != "OTHER" {
+            continue;
+        }
+        let server = node.server.trim();
+        if server.is_empty() || candidates.iter().any(|item| item == server) {
+            continue;
+        }
+        candidates.push(server.to_string());
+    }
+    if candidates.is_empty() {
+        return;
+    }
+    let budget = std::time::Duration::from_millis(crate::node_geo::ENRICH_TIMEOUT_MS);
+    let Ok(enrichment) = tokio::time::timeout(
+        budget,
+        state.node_geo.enrich(&candidates, &state.geo, &settings),
+    )
+    .await
+    else {
+        return;
+    };
+    for node in nodes.iter_mut() {
+        if classify_region_full(&node.name).1 != "OTHER" {
+            continue;
+        }
+        let Some(decision) = enrichment.decisions.get(node.server.trim()) else {
+            continue;
+        };
+        let Some(iso2) = decision.iso2.as_deref() else {
+            continue;
+        };
+        if crate::regions::region_by_iso2(iso2).is_none() {
+            continue;
+        }
+        if !node.detail.is_object() {
+            node.detail = Value::Object(Default::default());
+        }
+        if let Some(map) = node.detail.as_object_mut() {
+            map.insert("sgRegion".into(), Value::String(iso2.to_string()));
+        }
+    }
 }
 
 fn classify_region_full(name: &str) -> (String, String, u32) {
@@ -2297,7 +2371,7 @@ fn build_profile_from_sources<'a>(
             };
             let name = unique_node_name(&display_base, &mut used_names);
             map.insert("name".into(), Value::String(name.clone()));
-            let (region, region_code, region_priority) = classify_region_full(&node.name);
+            let (region, region_code, region_priority) = classify_node_region(node);
             let network = proxy_network_label(&proxy);
             let tls = proxy_tls_enabled(&proxy);
             let raw_uri = node
@@ -5409,6 +5483,8 @@ Connection: close
 
     #[test]
     fn auto_rename_uses_region_index_and_traits() {
+        let mut geo_node = clash_node("匿名节点");
+        geo_node.detail["sgRegion"] = json!("JP");
         let source = source_with_nodes(
             1,
             "机场A",
@@ -5416,6 +5492,7 @@ Connection: close
                 clash_node("🇭🇰 HK-01 家宽 0.5x 某某机场"),
                 clash_node("🇭🇰 香港 IEPL 高速 02"),
                 clash_node("无法识别 region 节点"),
+                geo_node,
             ],
         );
         let mut profile = profile_for(vec![1]);
@@ -5423,7 +5500,8 @@ Connection: close
         profile.keep_node_traits = true;
         let built = build_profile(&profile, &[source]);
         let names: Vec<&str> = built.proxies.iter().map(|(name, _)| name.as_str()).collect();
-        assert_eq!(names.len(), 3);
+        assert_eq!(names.len(), 4);
+        assert!(names.iter().any(|name| name.contains("日本")));
         let unique: std::collections::HashSet<&&str> = names.iter().collect();
         assert_eq!(unique.len(), names.len());
         assert!(names.iter().any(|name| name.contains("香港 01")));
