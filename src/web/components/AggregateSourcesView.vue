@@ -839,12 +839,20 @@ onBeforeUnmount(() => {
                   <p class="mono truncate text-[11px] text-ink-3" :title="item.host">{{ item.host || t("未知域名") }}</p>
                 </div>
               </div>
-              <UiSwitch
-                :model-value="item.enabled"
-                :disabled="togglingIds.has(item.id)"
-                :label="item.enabled ? t('停用订阅源') : t('启用订阅源')"
-                @update:model-value="(val) => toggleEnabled(item, Boolean(val))"
-              />
+              <div class="flex flex-col items-end gap-1">
+                <UiSwitch
+                  :model-value="item.enabled"
+                  :disabled="togglingIds.has(item.id)"
+                  :label="item.enabled ? t('停用订阅源') : t('启用订阅源')"
+                  @update:model-value="(val) => toggleEnabled(item, Boolean(val))"
+                />
+                <span
+                  class="text-[10.5px] font-medium leading-none"
+                  :class="item.enabled ? 'text-ok' : 'text-ink-3'"
+                >
+                  {{ item.enabled ? t("已启用") : t("已停用") }}
+                </span>
+              </div>
             </div>
 
             <!-- Hero metric row: clickable node count + semantic status/expiry badge -->
@@ -1014,13 +1022,6 @@ onBeforeUnmount(() => {
             <label class="st-label">{{ t("备注") }}</label>
             <el-input v-model="form.note" maxlength="120" :placeholder="t('价格、官网等（可选）')" />
           </div>
-        </div>
-        <div class="flex items-center justify-between gap-4 rounded-field border border-line bg-soft px-3 py-2.5">
-          <div>
-            <p class="text-xs font-medium text-ink">{{ t("启用订阅源") }}</p>
-            <p class="st-hint !mb-0 !mt-0.5">{{ t("停用后不参与自动刷新与聚合输出。") }}</p>
-          </div>
-          <UiSwitch v-model="form.enabled" :label="t('启用订阅源')" />
         </div>
       </form>
       <template #footer>
