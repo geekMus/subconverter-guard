@@ -78,7 +78,6 @@ const form = reactive({
   prefixSourceName: false,
   dedupNodes: false,
   renameNodes: false,
-  keepNodeTraits: true,
   nodeSort: "default" as AggNodeSort,
   ruleConfigUrl: "",
   enabled: true,
@@ -393,7 +392,6 @@ function openCreate() {
     prefixSourceName: false,
     dedupNodes: false,
     renameNodes: false,
-    keepNodeTraits: true,
     nodeSort: "default",
     ruleConfigUrl: fallbackRule,
     enabled: true,
@@ -414,7 +412,6 @@ function openEdit(profile: AggProfileView) {
     prefixSourceName: profile.prefixSourceName,
     dedupNodes: profile.dedupNodes,
     renameNodes: profile.renameNodes === true,
-    keepNodeTraits: profile.keepNodeTraits !== false,
     nodeSort: profile.nodeSort || "default",
     ruleConfigUrl: profile.ruleConfigUrl || "",
     enabled: profile.enabled,
@@ -461,7 +458,6 @@ async function submitForm() {
     prefixSourceName: form.prefixSourceName,
     dedupNodes: form.dedupNodes,
     renameNodes: form.renameNodes,
-    keepNodeTraits: form.keepNodeTraits,
     nodeSort: form.nodeSort,
     ruleConfigUrl: form.ruleConfigUrl.trim(),
     enabled: form.enabled,
@@ -1009,20 +1005,10 @@ onMounted(() => {
             <div>
               <p class="text-xs font-medium text-ink">{{ t("自动重命名节点") }}</p>
               <p class="st-hint !mb-0 !mt-0.5">
-                {{ t("按「地区 + 序号 + 特性词」重写节点名，原机场名与倍率等会被丢弃。") }}
+                {{ t("按「地区 + 序号 + 特性词」重写节点名，自动保留家宽 / 专线 / 高速 / 优选等关键词（最多两个），原机场名与倍率等会被丢弃。") }}
               </p>
             </div>
             <UiSwitch v-model="form.renameNodes" :label="t('自动重命名节点')" />
-          </div>
-          <div
-            v-if="form.renameNodes"
-            class="mt-2.5 flex items-center justify-between gap-3 border-t border-line pt-2.5"
-          >
-            <div>
-              <p class="text-xs font-medium text-ink">{{ t("保留特性词") }}</p>
-              <p class="st-hint !mb-0 !mt-0.5">{{ t("从原名提取家宽 / 专线 / 高速 / 优选等关键词，最多保留两个。") }}</p>
-            </div>
-            <UiSwitch v-model="form.keepNodeTraits" :label="t('保留特性词')" />
           </div>
           <p v-if="form.renameNodes" class="st-hint">
             {{ t("示例：🇭🇰 香港 01 · 家宽 · 高速；无法识别地区时显示为「节点 02」。") }}
