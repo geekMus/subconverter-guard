@@ -1026,6 +1026,26 @@ fn query_target_lower(query_raw: &str) -> String {
         .unwrap_or_default()
 }
 
+fn is_clash_family_target(target: &str) -> bool {
+    matches!(target, "clash" | "clashr" | "mihomo")
+}
+
+/// 解析本次响应实际对应的输出格式：`target=auto` 由后端按 UA 改写为具体目标，
+/// 后处理必须用同一套解析结果判断，否则客户端拿到的 Clash 配置会跳过地区策略。
+fn effective_output_target(query_raw: &str, headers: &HeaderMap) -> String {
+    let requested = query_target_lower(query_raw);
+    if requested != "auto" {
+        return requested;
+    }
+    let user_agent = headers
+        .get(axum::http::header::USER_AGENT)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default();
+    crate::parser::resolve_auto_target(user_agent)
+        .target
+        .to_string()
+}
+
 fn is_default_remote_config(
     requested: &str,
     configs: &[crate::models::RemoteConfigItem],
@@ -1046,12 +1066,11 @@ fn allow_create_region_groups(state: &AppState, parsed: &ParsedSubRequest) -> bo
     is_default_remote_config(&parsed.config_url, &settings.remote_configs)
 }
 
-fn apply_region_group_repair(response: &mut CachedResponse, query_raw: &str, allow_create: bool) {
+fn apply_region_group_repair(response: &mut CachedResponse, target: &str, allow_create: bool) {
     if !(200..300).contains(&response.status) || response.body.is_empty() {
         return;
     }
-    let target = query_target_lower(query_raw);
-    if !matches!(target.as_str(), "clash" | "clashr") {
+    if !is_clash_family_target(target) {
         return;
     }
     let Some(repaired) = crate::region_groups::repair_clash_yaml(&response.body, allow_create)
@@ -1070,14 +1089,14 @@ fn apply_region_group_repair(response: &mut CachedResponse, query_raw: &str, all
 async fn apply_region_policy_with_profile(
     state: &AppState,
     response: &mut CachedResponse,
-    query_raw: &str,
+    target: &str,
     rule_id: &str,
     profile: &crate::region_policy::RulePostprocessProfile,
 ) {
     if !(200..300).contains(&response.status) || response.body.is_empty() {
         return;
     }
-    if !matches!(query_target_lower(query_raw).as_str(), "clash" | "clashr") {
+    if !is_clash_family_target(target) {
         return;
     }
     let settings = state.get_settings();
@@ -1180,7 +1199,7 @@ async fn apply_region_policy_with_profile(
 async fn apply_builtin_region_policy(
     state: &AppState,
     response: &mut CachedResponse,
-    query_raw: &str,
+    target: &str,
     rule: &'static crate::builtin_rules::BuiltinRule,
 ) {
     if !rule.has_region_policy() {
@@ -1190,7 +1209,7 @@ async fn apply_builtin_region_policy(
     apply_region_policy_with_profile(
         state,
         response,
-        query_raw,
+        target,
         rule.id,
         &settings.rule_postprocess,
     )
@@ -1200,31 +1219,31 @@ async fn apply_builtin_region_policy(
 async fn apply_dynamic_region_policy(
     state: &AppState,
     response: &mut CachedResponse,
-    query_raw: &str,
+    target: &str,
     rule: &crate::rule_center::DynamicRule,
 ) {
-    apply_region_policy_with_profile(state, response, query_raw, &rule.id, &rule.profile).await;
+    apply_region_policy_with_profile(state, response, target, &rule.id, &rule.profile).await;
 }
 
 async fn apply_response_region_policy(
     state: &AppState,
     response: &mut CachedResponse,
-    query_raw: &str,
+    target: &str,
     builtin_rule: Option<&'static crate::builtin_rules::BuiltinRule>,
     dynamic_rule: Option<&crate::rule_center::DynamicRule>,
     allow_create: bool,
 ) {
     if let Some(rule) = dynamic_rule {
-        apply_dynamic_region_policy(state, response, query_raw, rule).await;
+        apply_dynamic_region_policy(state, response, target, rule).await;
         return;
     }
     if let Some(rule) = builtin_rule
         && rule.has_region_policy()
     {
-        apply_builtin_region_policy(state, response, query_raw, rule).await;
+        apply_builtin_region_policy(state, response, target, rule).await;
         return;
     }
-    apply_region_group_repair(response, query_raw, allow_create);
+    apply_region_group_repair(response, target, allow_create);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1243,6 +1262,7 @@ async fn dispatch_with_optional_mask(
     short_code: Option<&str>,
 ) -> DispatchResult {
     let allow_create = allow_create_region_groups(state, parsed);
+    let response_target = effective_output_target(query_raw, headers);
     let (builtin_rule, dynamic_rule) = {
         let settings = state.get_settings();
         let builtin = if settings.builtin_rules_enabled {
@@ -1312,7 +1332,7 @@ async fn dispatch_with_optional_mask(
             apply_response_region_policy(
                 state,
                 &mut result.response,
-                query_raw,
+                &response_target,
                 builtin_rule,
                 dynamic_rule.as_ref(),
                 allow_create,
@@ -1344,7 +1364,7 @@ async fn dispatch_with_optional_mask(
         apply_response_region_policy(
             state,
             &mut result.response,
-            query_raw,
+            &response_target,
             builtin_rule,
             dynamic_rule.as_ref(),
             allow_create,
@@ -2093,6 +2113,37 @@ mod tests {
     }
 
     #[test]
+    fn auto_target_resolves_to_concrete_output_for_post_processing() {
+        let mut headers = HeaderMap::new();
+        headers.insert("user-agent", HeaderValue::from_static("clash-verge/v2.6.0"));
+        assert_eq!(
+            super::effective_output_target("target=auto&url=x", &headers),
+            "clash"
+        );
+
+        headers.insert("user-agent", HeaderValue::from_static("Surge iOS/3300"));
+        assert_eq!(
+            super::effective_output_target("target=auto&url=x", &headers),
+            "surge"
+        );
+
+        headers.insert("user-agent", HeaderValue::from_static("Mozilla/5.0"));
+        assert_eq!(
+            super::effective_output_target("target=clash&url=x", &headers),
+            "clash"
+        );
+        assert_eq!(
+            super::effective_output_target("target=mihomo&url=x", &headers),
+            "mihomo"
+        );
+        assert!(super::is_clash_family_target("clash"));
+        assert!(super::is_clash_family_target("clashr"));
+        assert!(super::is_clash_family_target("mihomo"));
+        assert!(!super::is_clash_family_target("surge"));
+        assert!(!super::is_clash_family_target("auto"));
+    }
+
+    #[test]
     fn browser_user_agent_is_normalized_for_upstream_requests() {
         let mut headers = HeaderMap::new();
         headers.insert(
@@ -2206,12 +2257,20 @@ proxy-groups:
         };
 
         let mut non_clash = make_response();
-        super::apply_region_group_repair(&mut non_clash, "target=singbox&url=x", false);
+        super::apply_region_group_repair(&mut non_clash, "singbox", false);
         assert_eq!(non_clash.body.as_ref(), yaml.as_bytes());
         assert!(non_clash.headers.iter().any(|(key, _)| key == "etag"));
 
+        let mut auto_target = make_response();
+        super::apply_region_group_repair(&mut auto_target, "auto", false);
+        assert_eq!(auto_target.body.as_ref(), yaml.as_bytes());
+
+        let mut mihomo = make_response();
+        super::apply_region_group_repair(&mut mihomo, "mihomo", false);
+        assert_ne!(mihomo.body.as_ref(), yaml.as_bytes());
+
         let mut clash = make_response();
-        super::apply_region_group_repair(&mut clash, "target=clash&url=x", false);
+        super::apply_region_group_repair(&mut clash, "clash", false);
         let repaired = String::from_utf8(clash.body.to_vec()).unwrap();
         let doc: serde_yaml::Value = serde_yaml::from_str(&repaired).unwrap();
         let hk_members = doc
@@ -2237,7 +2296,7 @@ proxy-groups:
             headers: vec![("content-type".into(), "text/plain".into())],
             body: bytes::Bytes::from_static(b"not: [valid"),
         };
-        super::apply_region_group_repair(&mut malformed, "target=clash&url=x", false);
+        super::apply_region_group_repair(&mut malformed, "clash", false);
         assert_eq!(malformed.body.as_ref(), b"not: [valid");
     }
 

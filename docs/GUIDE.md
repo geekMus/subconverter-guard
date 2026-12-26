@@ -75,6 +75,8 @@
 | `BUILTIN_RULES_ENABLED` | `true` | 是否启用内置规则与网关后处理 |
 | `BUILTIN_FETCH_MODE` | `auto` | 内置规则基座拉取方式：`auto` / `self_hosted` / `mirror` |
 
+地区组与地区选择器只在 Clash 系输出上生效：`target=clash`、`clashr`、`mihomo`，以及 `target=auto` 由客户端 UA 解析后落到这些格式的请求（浏览器 UA 默认按 Clash 处理）；其它格式（Surge / sing-box 等）原样返回。识别到的地区组会按规则的选择器分配加入如 `🚀 节点选择` 的组，默认分配为「全部地区」时即自动追加，未命中的空组与悬空引用会被清理。
+
 ### 对外地址、告警、出站与转换器
 
 | 变量 | 默认值 | 说明 |
