@@ -321,6 +321,7 @@ export const part28: Record<string, string> = {
   "统计与日志": "Stats & logs",
   "默认分流规则（可选）": "Default routing rules (optional)",
   "未分组": "Ungrouped",
+  "按关联源合计": "Summed across linked sources",
   "与转换页共用同一份规则配置；留空时直接输出聚合节点，选择后拉取该分组链接会套用对应分流与策略组。":
     "Uses the same rule configs as the converter page; leave blank to output aggregated nodes only, or pick a rule to apply its routing and proxy groups when this profile link is fetched.",
   "默认分流规则": "Default routing rules",

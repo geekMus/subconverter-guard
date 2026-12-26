@@ -28,6 +28,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
 import { tagStyle } from "@shared/remoteConfig";
 import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
+import { formatBytes, formatFullTime } from "../format";
 import { useCopyFeedback } from "../composables/useCopyFeedback";
 import AggExportDialog from "./AggExportDialog.vue";
 import AggNodesDialog from "./AggNodesDialog.vue";
@@ -251,6 +252,53 @@ function ruleDisplayLabel(url: string): string {
   if (!trimmed) return "";
   const matched = remoteConfigs.value.find((item) => item.url === trimmed);
   return matched ? matched.label : t("自定义规则");
+}
+
+function profileTraffic(profile: AggProfileView): {
+  used: number;
+  total: number;
+  remaining: number;
+  percent: number;
+} | null {
+  let total = 0;
+  let used = 0;
+  for (const source of linkedSources(profile)) {
+    if (source.total != null && source.total > 0) {
+      total += source.total;
+      used += (source.upload ?? 0) + (source.download ?? 0);
+    }
+  }
+  if (total <= 0) return null;
+  const remaining = Math.max(0, total - used);
+  return { used, total, remaining, percent: Math.min(100, Math.round((used / total) * 100)) };
+}
+
+function profileExpirePill(
+  profile: AggProfileView,
+): { label: string; className: string; title: string } | null {
+  let earliest: number | null = null;
+  for (const source of linkedSources(profile)) {
+    if (source.expireAt != null && source.expireAt > 0) {
+      earliest = earliest == null ? source.expireAt : Math.min(earliest, source.expireAt);
+    }
+  }
+  if (earliest == null) return null;
+  const ms = earliest * 1000;
+  const diff = ms - Date.now();
+  const title = formatFullTime(ms);
+  if (diff <= 0) return { label: t("已过期"), className: "st-pill--danger", title };
+  const days = Math.ceil(diff / 86_400_000);
+  if (days <= 1) return { label: t("不足 1 天"), className: "st-pill--warn", title };
+  if (days <= 7) {
+    return { label: t("{count} 天后到期", { count: days }), className: "st-pill--warn", title };
+  }
+  return { label: t("剩余 {count} 天", { count: days }), className: "st-pill--ok", title };
+}
+
+function trafficTone(percent: number): string {
+  if (percent >= 90) return "is-danger";
+  if (percent >= 75) return "is-warn";
+  return "";
 }
 
 function quickProfileUrl(profile: AggProfileView): string {
@@ -757,17 +805,51 @@ onBeforeUnmount(() => {
                   </p>
                 </div>
               </div>
-              <UiSwitch
-                :model-value="profile.enabled"
-                :disabled="togglingProfileIds.has(profile.id)"
-                :label="profile.enabled ? t('停用分组') : t('启用分组')"
-                @update:model-value="(val) => toggleEnabled(profile, Boolean(val))"
-              />
+              <div class="flex flex-col items-end gap-1">
+                <UiSwitch
+                  :model-value="profile.enabled"
+                  :disabled="togglingProfileIds.has(profile.id)"
+                  :label="profile.enabled ? t('停用分组') : t('启用分组')"
+                  @update:model-value="(val) => toggleEnabled(profile, Boolean(val))"
+                />
+                <span
+                  class="text-[10.5px] font-medium leading-none"
+                  :class="profile.enabled ? 'text-ok' : 'text-ink-3'"
+                >
+                  {{ profile.enabled ? t("已启用") : t("已停用") }}
+                </span>
+              </div>
             </div>
 
             <p v-if="profile.description" class="mt-2 truncate text-[11.5px] text-ink-2" :title="profile.description">
               {{ profile.description }}
             </p>
+            <div v-if="profileTraffic(profile)" class="st-agg-traffic mt-2.5">
+              <div class="flex items-center justify-between gap-2 text-[11px] text-ink-2">
+                <span class="mono">
+                  {{ formatBytes(profileTraffic(profile)?.used ?? 0) }} /
+                  {{ formatBytes(profileTraffic(profile)?.total ?? 0) }}
+                </span>
+                <span>{{ t("剩余 {size}", { size: formatBytes(profileTraffic(profile)?.remaining ?? 0) }) }}</span>
+              </div>
+              <div class="st-agg-traffic-bar">
+                <span
+                  :style="{ width: `${profileTraffic(profile)?.percent ?? 0}%` }"
+                  :class="trafficTone(profileTraffic(profile)?.percent ?? 0)"
+                />
+              </div>
+              <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+                <el-tag
+                  v-if="profileExpirePill(profile)"
+                  class="st-pill st-pill--compact"
+                  :class="profileExpirePill(profile)?.className"
+                  :title="profileExpirePill(profile)?.title"
+                >
+                  {{ profileExpirePill(profile)?.label }}
+                </el-tag>
+                <span class="text-[10.5px] text-ink-3">{{ t("按关联源合计") }}</span>
+              </div>
+            </div>
 
             <!-- Hero metric row -->
             <div class="mt-3.5 flex flex-wrap items-center justify-between gap-2">
@@ -1041,13 +1123,6 @@ onBeforeUnmount(() => {
             </div>
             <UiSwitch v-model="form.dedupNodes" :label="t('智能去重')" />
           </div>
-          <div class="flex items-center justify-between gap-3 rounded-field border border-line bg-soft px-3 py-2.5">
-            <div>
-              <p class="text-xs font-medium text-ink">{{ t("启用分组") }}</p>
-              <p class="st-hint !mb-0 !mt-0.5">{{ t("停用后链接返回 404") }}</p>
-            </div>
-            <UiSwitch v-model="form.enabled" :label="t('启用分组')" />
-          </div>
         </div>
 
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -1264,6 +1339,35 @@ onBeforeUnmount(() => {
   height: 16px;
   padding: 0 5px;
   font-size: 9.5px;
+}
+
+.st-agg-traffic {
+  display: grid;
+  gap: 4px;
+}
+
+.st-agg-traffic-bar {
+  position: relative;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--st-bg-soft);
+}
+
+.st-agg-traffic-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--st-brand);
+  transition: width 0.3s var(--st-ease);
+}
+
+.st-agg-traffic-bar > span.is-warn {
+  background: var(--st-warn);
+}
+
+.st-agg-traffic-bar > span.is-danger {
+  background: var(--st-danger);
 }
 .st-agg-toolbar {
   display: flex;
