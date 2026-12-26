@@ -730,7 +730,7 @@ onMounted(() => {
         <header class="st-settings-section-head">
           <div class="st-settings-head-main">
             <span class="st-head-icon st-head-icon--amber"><Star class="h-3.5 w-3.5" /></span>
-            <h3>{{ t("订阅地址脱敏与 GitHub Star") }}</h3>
+            <h3>{{ t("GitHub Star") }}</h3>
           </div>
         </header>
         <div class="st-settings-section-body st-star-card-body">

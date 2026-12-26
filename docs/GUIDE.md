@@ -123,9 +123,9 @@
 - **公开页**：同一时间最多展示 3 条，其余通过「展开其余 N 条公告」查看；可关闭公告按 `id` + 内容指纹 `revision` 记录在 `localStorage` 的 `sg_notice_dismissals`，标题、正文或级别变化后指纹改变，公告重新出现。
 - **公开接口**：`GET /api/public/config` 的 `announcements` 字段包含 `id`、`title`、`content`、`level`、`dismissible`、`revision` 与 `endsAt`；管理端通过 `GET / PUT /api/admin/settings` 整体读写设置。
 
-### 订阅地址脱敏与 GitHub Star
+### GitHub Star
 
-后台「系统 → 安全与维护 → 订阅地址脱敏与 GitHub Star」与侧栏底部「版本信息」弹窗提供基于 GitHub Device Flow 的 Star 验证（零 scope、无需 client secret 与回调地址）：
+后台「系统 → 安全与维护 → GitHub Star」与侧栏底部「版本信息」弹窗提供基于 GitHub Device Flow 的 Star 验证（零 scope、无需 client secret 与回调地址）：
 
 - **项目内置、部署者零配置**：仓库来自 Cargo `repository` 构建元数据，Client ID 来自 `server/star_gate.rs` 的 `PROJECT_CLIENT_ID`；如需自建分支覆盖，可通过环境变量 `GITHUB_CLIENT_ID` / `GITHUB_REPOSITORY` 或设置字段 `starGate.clientId` / `starGate.repo` 覆盖。
 - **默认强制保留域名打码**：订阅统计、请求日志（含实时 SSE）、短链管理、聚合订阅源与 URL 黑名单（含配置导出）默认保留域名、对敏感路径与参数打码；关闭脱敏开关（`maskSubscriptionUrls = false`）**必须先完成 GitHub Star 验证**（未验证接口返回 `403`，取消/解除验证自动恢复打码）。数据库始终通过 `db.key` + AES-256-GCM 完整加密保存。
