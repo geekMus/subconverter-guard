@@ -406,38 +406,26 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div class="st-card flex items-center gap-3 p-3.5">
-          <span class="st-head-icon st-head-icon--violet"><Megaphone class="h-3.5 w-3.5" /></span>
-          <div class="min-w-0">
-            <p class="text-[11px] text-ink-3">{{ t("全部公告") }}</p>
-            <p class="mono text-[18px] font-semibold leading-tight text-ink">{{ summary.total }}</p>
+      <section class="st-card st-stats-card" :aria-label="t('公开页公告')">
+        <div class="st-stats-grid">
+          <div class="st-stat-cell">
+            <p class="st-stat-label">{{ t("全部公告") }}</p>
+            <p class="st-stat-value">{{ summary.total }}</p>
+          </div>
+          <div class="st-stat-cell">
+            <p class="st-stat-label">{{ t("展示中") }}</p>
+            <p class="st-stat-value">{{ summary.active }}</p>
+          </div>
+          <div class="st-stat-cell">
+            <p class="st-stat-label">{{ t("待生效") }}</p>
+            <p class="st-stat-value">{{ summary.scheduled }}</p>
+          </div>
+          <div class="st-stat-cell">
+            <p class="st-stat-label">{{ t("已结束或停用") }}</p>
+            <p class="st-stat-value">{{ summary.inactive }}</p>
           </div>
         </div>
-        <div class="st-card flex items-center gap-3 p-3.5">
-          <span class="st-head-icon st-head-icon--green"><CircleCheck class="h-3.5 w-3.5" /></span>
-          <div class="min-w-0">
-            <p class="text-[11px] text-ink-3">{{ t("展示中") }}</p>
-            <p class="mono text-[18px] font-semibold leading-tight text-ink">{{ summary.active }}</p>
-          </div>
-        </div>
-        <div class="st-card flex items-center gap-3 p-3.5">
-          <span class="st-head-icon st-head-icon--amber"><Clock class="h-3.5 w-3.5" /></span>
-          <div class="min-w-0">
-            <p class="text-[11px] text-ink-3">{{ t("待生效") }}</p>
-            <p class="mono text-[18px] font-semibold leading-tight text-ink">{{ summary.scheduled }}</p>
-          </div>
-        </div>
-        <div class="st-card flex items-center gap-3 p-3.5">
-          <span class="st-head-icon" :class="summary.inactive > 0 ? 'st-head-icon--rose' : 'st-head-icon--blue'">
-            <CircleAlert class="h-3.5 w-3.5" />
-          </span>
-          <div class="min-w-0">
-            <p class="text-[11px] text-ink-3">{{ t("已结束或停用") }}</p>
-            <p class="mono text-[18px] font-semibold leading-tight text-ink">{{ summary.inactive }}</p>
-          </div>
-        </div>
-      </div>
+      </section>
 
       <div v-if="items.length === 0" class="st-card">
         <EmptyState

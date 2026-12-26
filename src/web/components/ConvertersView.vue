@@ -1454,11 +1454,11 @@ onBeforeUnmount(() => {
             {{ t("刷新建议") }}
           </UiButton>
         </div>
-        <div v-if="weight && weight.items.length > 0" class="mt-3 space-y-1.5">
+        <div v-if="weight && weight.items.length > 0" class="st-auto-grid mt-3">
           <div
             v-for="item in weight.items"
             :key="item.backendId"
-            class="rounded-card border border-line bg-surface px-3 py-2 text-xs"
+            class="flex flex-col rounded-card border border-line bg-surface px-3 py-2.5 text-xs"
           >
             <div class="flex flex-wrap items-center gap-1.5">
               <span class="font-medium text-ink">{{ item.name }}</span>
@@ -1475,7 +1475,7 @@ onBeforeUnmount(() => {
             <p class="mt-1 text-[11px] text-ink-3">
               {{ t("请求 {requests} · 成功率 {rate}% · 延迟 {latency} ms", { requests: item.requests, rate: Math.round((item.successRate || 0) * 100), latency: item.ewmaLatencyMs ?? "—" }) }}
             </p>
-            <div class="mt-1.5 flex items-center justify-between gap-2">
+            <div class="mt-auto flex items-center justify-between gap-2 pt-2">
               <span class="min-w-0 flex-1 text-[11px] leading-relaxed text-ink-3">{{ item.rationale }}</span>
               <UiButton
                 v-if="item.suggestedWeight !== item.currentWeight && item.enabled && !item.drain"

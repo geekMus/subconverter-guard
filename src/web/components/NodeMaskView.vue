@@ -895,7 +895,14 @@ onBeforeUnmount(() => {
   }
   .nm-overview .nm-overview-grid .st-stat-cell:nth-child(5) {
     grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
     border-right: 0;
+  }
+  .nm-overview .nm-overview-grid .st-stat-cell:nth-child(5) .st-stat-value {
+    margin-top: 0;
   }
 }
 .nm-live-dot {

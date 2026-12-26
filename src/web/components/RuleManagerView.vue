@@ -21,7 +21,6 @@ import type {
 } from "@shared/types";
 import {
   ArrowLeft,
-  CheckCircle2,
   CircleAlert,
   Clock,
   Eye,
@@ -1501,36 +1500,26 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div class="st-card sg-lib-stat">
-          <span class="st-head-icon st-head-icon--blue"><FileText class="h-3.5 w-3.5" /></span>
-          <div class="min-w-0">
-            <p class="text-[11px] text-ink-3">{{ t("规则总数") }}</p>
-            <p class="mono text-[18px] font-semibold leading-tight text-ink">{{ libraryStats.total }}</p>
+      <section class="st-card st-stats-card" :aria-label="t('规则工作台')">
+        <div class="st-stats-grid">
+          <div class="st-stat-cell">
+            <p class="st-stat-label">{{ t("规则总数") }}</p>
+            <p class="st-stat-value">{{ libraryStats.total }}</p>
+          </div>
+          <div class="st-stat-cell">
+            <p class="st-stat-label">{{ t("已发布") }}</p>
+            <p class="st-stat-value">{{ libraryStats.published }}</p>
+          </div>
+          <div class="st-stat-cell">
+            <p class="st-stat-label">{{ t("草稿") }}</p>
+            <p class="st-stat-value">{{ libraryStats.draft }}</p>
+          </div>
+          <div class="st-stat-cell">
+            <p class="st-stat-label">{{ t("已加入规则配置") }}</p>
+            <p class="st-stat-value">{{ libraryStats.exposed }}</p>
           </div>
         </div>
-        <div class="st-card sg-lib-stat">
-          <span class="st-head-icon st-head-icon--green"><CheckCircle2 class="h-3.5 w-3.5" /></span>
-          <div class="min-w-0">
-            <p class="text-[11px] text-ink-3">{{ t("已发布") }}</p>
-            <p class="mono text-[18px] font-semibold leading-tight text-ink">{{ libraryStats.published }}</p>
-          </div>
-        </div>
-        <div class="st-card sg-lib-stat">
-          <span class="st-head-icon st-head-icon--amber"><Pencil class="h-3.5 w-3.5" /></span>
-          <div class="min-w-0">
-            <p class="text-[11px] text-ink-3">{{ t("草稿") }}</p>
-            <p class="mono text-[18px] font-semibold leading-tight text-ink">{{ libraryStats.draft }}</p>
-          </div>
-        </div>
-        <div class="st-card sg-lib-stat">
-          <span class="st-head-icon st-head-icon--teal"><Globe class="h-3.5 w-3.5" /></span>
-          <div class="min-w-0">
-            <p class="text-[11px] text-ink-3">{{ t("已加入规则配置") }}</p>
-            <p class="mono text-[18px] font-semibold leading-tight text-ink">{{ libraryStats.exposed }}</p>
-          </div>
-        </div>
-      </div>
+      </section>
 
       <section class="st-card sg-lib-card">
         <div class="sg-lib-toolbar-wrap">
@@ -2331,11 +2320,12 @@ onBeforeUnmount(() => {
 
 .sg-rule-actions {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  flex-wrap: nowrap;
   flex: 0 0 auto;
-  align-items: stretch;
-  align-self: stretch;
-  justify-content: center;
+  align-items: center;
+  align-self: center;
+  justify-content: flex-end;
   gap: 6px;
   padding-left: 16px;
   border-left: 1px solid var(--st-line);
@@ -2544,18 +2534,6 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 
-.sg-lib-stat {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 14px;
-  border: 1px solid var(--st-line);
-  border-radius: var(--st-r-xl);
-  background: var(--st-bg);
-  box-shadow: var(--st-shadow-1);
-  color: inherit;
-}
-
 .sg-lib-card {
   overflow: hidden;
 }
@@ -2708,9 +2686,9 @@ onBeforeUnmount(() => {
 
 .sg-rule-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 148px;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 20px;
-  align-items: stretch;
+  align-items: center;
   padding: 16px 18px;
 }
 
@@ -2841,7 +2819,7 @@ onBeforeUnmount(() => {
 }
 
 .sg-rule-actions :deep(.el-button) {
-  width: 100%;
+  width: auto;
   min-height: 32px;
   justify-content: center;
 }

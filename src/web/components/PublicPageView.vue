@@ -74,6 +74,7 @@ import type { RuleForkPayload } from "./rule-manager/ruleStudio";
 import TabPanelTransition from "./ui/TabPanelTransition.vue";
 import TagColorPicker from "./ui/TagColorPicker.vue";
 import UiButton from "./ui/UiButton.vue";
+import UiCollapse from "./ui/UiCollapse.vue";
 import UiDialog from "./ui/UiDialog.vue";
 import UiPageLoading from "./ui/UiPageLoading.vue";
 import UiScrollArea from "./ui/UiScrollArea.vue";
@@ -3307,28 +3308,30 @@ onMounted(() => {
                   </span>
                 </button>
               </header>
-              <ul v-if="exportExpanded.includes(group.name)" class="st-export-items">
-                <li v-for="entry in group.entries" :key="entry.index" class="st-export-item-row">
-                  <button
-                    type="button"
-                    class="st-export-item"
-                    :class="exportSelectedSet.has(entry.index) ? 'is-selected' : 'is-unselected'"
-                    role="checkbox"
-                    :aria-checked="exportSelectedSet.has(entry.index)"
-                    :aria-label="t('选择 {label}', { label: entry.item.label })"
-                    @click="toggleExportItem(entry.index, !exportSelectedSet.has(entry.index))"
-                  >
-                    <span class="st-export-item-main">
-                      <span class="st-export-item-title">
-                        <span class="st-export-item-label">{{ entry.item.label }}</span>
-                        <el-tag v-if="entry.item.isDefault || entry.index === defaultIndex" class="st-pill st-pill--compact">{{ t("默认") }}</el-tag>
-                        <span v-for="(tag, tagIndex) in entry.item.tags ?? []" :key="tagIndex" class="st-rc-tag" :style="tagStyle(tag.color)">{{ tag.text }}</span>
+              <UiCollapse :open="exportExpanded.includes(group.name)">
+                <ul class="st-export-items">
+                  <li v-for="entry in group.entries" :key="entry.index" class="st-export-item-row">
+                    <button
+                      type="button"
+                      class="st-export-item"
+                      :class="exportSelectedSet.has(entry.index) ? 'is-selected' : 'is-unselected'"
+                      role="checkbox"
+                      :aria-checked="exportSelectedSet.has(entry.index)"
+                      :aria-label="t('选择 {label}', { label: entry.item.label })"
+                      @click="toggleExportItem(entry.index, !exportSelectedSet.has(entry.index))"
+                    >
+                      <span class="st-export-item-main">
+                        <span class="st-export-item-title">
+                          <span class="st-export-item-label">{{ entry.item.label }}</span>
+                          <el-tag v-if="entry.item.isDefault || entry.index === defaultIndex" class="st-pill st-pill--compact">{{ t("默认") }}</el-tag>
+                          <span v-for="(tag, tagIndex) in entry.item.tags ?? []" :key="tagIndex" class="st-rc-tag" :style="tagStyle(tag.color)">{{ tag.text }}</span>
+                        </span>
+                        <span class="st-export-item-url mono" :title="entry.item.url">{{ entry.item.url }}</span>
                       </span>
-                      <span class="st-export-item-url mono" :title="entry.item.url">{{ entry.item.url }}</span>
-                    </span>
-                  </button>
-                </li>
-              </ul>
+                    </button>
+                  </li>
+                </ul>
+              </UiCollapse>
             </article>
           </div>
         </template>
@@ -3762,37 +3765,39 @@ onMounted(() => {
                       {{ importDestinationHint(group) }}
                     </p>
                   </div>
-                  <ul v-if="group.expanded" class="st-transfer-items">
-                    <li
-                      v-for="item in group.items"
-                      :key="item.key"
-                      class="st-transfer-item st-import-item"
-                      :class="{ 'is-invalid': Boolean(importItemError(item)), 'is-unselected': !item.selected && !importItemError(item) }"
-                    >
-                      <el-checkbox
-                        :model-value="item.selected"
-                        :disabled="Boolean(importItemError(item))"
-                        :aria-label="t('选择 {label}', { label: item.label || t('未命名规则配置') })"
-                        @change="(value: unknown) => toggleImportItem(item, Boolean(value))"
-                      />
-                      <div class="st-transfer-item-main">
-                        <div class="st-transfer-item-title">
-                          <span class="st-transfer-item-label">{{ item.label || t("未命名规则配置") }}</span>
-                          <el-tag v-if="item.isDefault" class="st-pill st-pill--compact">{{ t("默认") }}</el-tag>
-                          <span v-for="(tag, tagIndex) in item.tags" :key="tagIndex" class="st-rc-tag" :style="tagStyle(tag.color)">{{ tag.text }}</span>
-                        </div>
-                        <p class="st-transfer-item-url mono">{{ item.url || t("未填写地址") }}</p>
-                        <p v-if="importItemError(item)" class="st-field-error st-transfer-item-error" role="alert">{{ importItemError(item) }}</p>
-                      </div>
-                      <span
-                        v-if="importItemAction(item) !== 'unselected'"
-                        class="st-import-status"
-                        :class="importActionClass(importItemAction(item))"
+                  <UiCollapse :open="group.expanded">
+                    <ul class="st-transfer-items">
+                      <li
+                        v-for="item in group.items"
+                        :key="item.key"
+                        class="st-transfer-item st-import-item"
+                        :class="{ 'is-invalid': Boolean(importItemError(item)), 'is-unselected': !item.selected && !importItemError(item) }"
                       >
-                        {{ importActionLabel(importItemAction(item)) }}
-                      </span>
-                    </li>
-                  </ul>
+                        <el-checkbox
+                          :model-value="item.selected"
+                          :disabled="Boolean(importItemError(item))"
+                          :aria-label="t('选择 {label}', { label: item.label || t('未命名规则配置') })"
+                          @change="(value: unknown) => toggleImportItem(item, Boolean(value))"
+                        />
+                        <div class="st-transfer-item-main">
+                          <div class="st-transfer-item-title">
+                            <span class="st-transfer-item-label">{{ item.label || t("未命名规则配置") }}</span>
+                            <el-tag v-if="item.isDefault" class="st-pill st-pill--compact">{{ t("默认") }}</el-tag>
+                            <span v-for="(tag, tagIndex) in item.tags" :key="tagIndex" class="st-rc-tag" :style="tagStyle(tag.color)">{{ tag.text }}</span>
+                          </div>
+                          <p class="st-transfer-item-url mono">{{ item.url || t("未填写地址") }}</p>
+                          <p v-if="importItemError(item)" class="st-field-error st-transfer-item-error" role="alert">{{ importItemError(item) }}</p>
+                        </div>
+                        <span
+                          v-if="importItemAction(item) !== 'unselected'"
+                          class="st-import-status"
+                          :class="importActionClass(importItemAction(item))"
+                        >
+                          {{ importActionLabel(importItemAction(item)) }}
+                        </span>
+                      </li>
+                    </ul>
+                  </UiCollapse>
                 </article>
               </div>
             </div>

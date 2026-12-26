@@ -199,8 +199,12 @@
     font-size: 14px;
   }
   .st-main {
-    padding: 12px;
+    padding: 12px 12px 20px;
     font-size: 14px;
+  }
+  .st-settings-page,
+  .st-settings-grid {
+    gap: 10px;
   }
   .st-topbar {
     gap: 8px;

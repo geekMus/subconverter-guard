@@ -554,46 +554,6 @@ onBeforeUnmount(() => {
   <div class="st-page st-page--fill st-page--list">
     <UiPageLoading v-if="!ready" :label="t('正在加载短链...')" />
     <template v-else>
-      <form class="st-card st-toolbar-card st-shortlink-toolbar" @submit.prevent="applyFilters">
-        <div class="flex flex-wrap items-end justify-between gap-2">
-          <div class="flex w-full min-w-0 flex-wrap items-end gap-2 sm:contents">
-            <label class="st-filter-field w-full min-w-0 sm:w-auto sm:min-w-[240px] sm:flex-1">
-              <span class="st-filter-label">{{ t("关键词") }}</span>
-              <el-input v-model="filters.query" :placeholder="t('短码、备注或目标链接')" clearable>
-                <template #prefix>
-                  <Search class="h-3.5 w-3.5" />
-                </template>
-              </el-input>
-            </label>
-            <div class="st-filter-field w-[132px]">
-              <span class="st-filter-label">{{ t("状态") }}</span>
-              <UiSelect v-model="filters.status" :options="STATUS_FILTERS" :aria-label="t('按短链状态筛选')" />
-            </div>
-            <div class="flex shrink-0 items-center gap-2">
-              <UiButton type="submit" variant="primary" size="sm" class="px-3">{{ t("筛选") }}</UiButton>
-              <UiButton variant="ghost" size="sm" class="px-2.5" @click="resetFilters">{{ t("重置") }}</UiButton>
-            </div>
-          </div>
-          <div class="st-shortlink-actions flex w-full shrink-0 items-center justify-end gap-2 sm:ml-auto sm:w-auto">
-            <TableColumnFilter
-              :columns="shortLinkColumnsAll"
-              :hidden="shortLinkHiddenColumns"
-              :is-default="shortLinkColumnsDefault"
-              @toggle="toggleShortLinkColumn"
-              @reset="resetShortLinkColumns"
-            />
-            <UiButton :disabled="loading" variant="quiet" size="sm" @click="load">
-              <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
-              <span class="hidden sm:inline">{{ t("刷新") }}</span>
-            </UiButton>
-            <UiButton variant="primary" size="sm" @click="openCreate">
-              <Plus class="h-3.5 w-3.5" />
-              {{ t("新建短链") }}
-            </UiButton>
-          </div>
-        </div>
-      </form>
-
       <section class="st-card st-shortlink-summary" :aria-label="t('短链概览')">
         <div class="st-shortlink-summary-head">
           <h2 class="st-card-title">{{ t("短链概览") }}</h2>
@@ -648,6 +608,46 @@ onBeforeUnmount(() => {
           </UiButton>
         </div>
       </section>
+
+      <form class="st-card st-toolbar-card st-shortlink-toolbar" @submit.prevent="applyFilters">
+        <div class="flex flex-wrap items-end justify-between gap-2">
+          <div class="flex w-full min-w-0 flex-wrap items-end gap-2 sm:contents">
+            <label class="st-filter-field w-full min-w-0 sm:w-auto sm:min-w-[240px] sm:flex-1">
+              <span class="st-filter-label">{{ t("关键词") }}</span>
+              <el-input v-model="filters.query" :placeholder="t('短码、备注或目标链接')" clearable>
+                <template #prefix>
+                  <Search class="h-3.5 w-3.5" />
+                </template>
+              </el-input>
+            </label>
+            <div class="st-filter-field w-[132px]">
+              <span class="st-filter-label">{{ t("状态") }}</span>
+              <UiSelect v-model="filters.status" :options="STATUS_FILTERS" :aria-label="t('按短链状态筛选')" />
+            </div>
+            <div class="flex shrink-0 items-center gap-2">
+              <UiButton type="submit" variant="primary" size="sm" class="px-3">{{ t("筛选") }}</UiButton>
+              <UiButton variant="ghost" size="sm" class="px-2.5" @click="resetFilters">{{ t("重置") }}</UiButton>
+            </div>
+          </div>
+          <div class="st-shortlink-actions flex w-full shrink-0 items-center justify-end gap-2 sm:ml-auto sm:w-auto">
+            <TableColumnFilter
+              :columns="shortLinkColumnsAll"
+              :hidden="shortLinkHiddenColumns"
+              :is-default="shortLinkColumnsDefault"
+              @toggle="toggleShortLinkColumn"
+              @reset="resetShortLinkColumns"
+            />
+            <UiButton :disabled="loading" variant="quiet" size="sm" @click="load">
+              <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
+              <span class="hidden sm:inline">{{ t("刷新") }}</span>
+            </UiButton>
+            <UiButton variant="primary" size="sm" @click="openCreate">
+              <Plus class="h-3.5 w-3.5" />
+              {{ t("新建短链") }}
+            </UiButton>
+          </div>
+        </div>
+      </form>
 
       <div class="st-card st-table-card overflow-hidden">
         <DataTable

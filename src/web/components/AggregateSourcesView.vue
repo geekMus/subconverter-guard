@@ -2,10 +2,7 @@
 import { t } from "@shared/i18n";
 import type { AggSourceInput, AggSourceView } from "@shared/types";
 import {
-  CheckCircle2,
-  CircleAlert,
   Clock,
-  Database,
   Pencil,
   Plus,
   RefreshCw,
@@ -410,54 +407,40 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div class="st-card flex items-center gap-3 p-3.5">
-          <span class="st-head-icon st-head-icon--blue"><Rss class="h-3.5 w-3.5" /></span>
-          <div class="min-w-0">
-            <p class="text-[11px] text-ink-3">{{ t("订阅源") }}</p>
-            <p class="mono text-[18px] font-semibold leading-tight text-ink">{{ summary.total }}</p>
+      <section class="st-card st-stats-card" :aria-label="t('订阅源')">
+        <div class="st-stats-grid">
+          <div class="st-stat-cell">
+            <p class="st-stat-label">{{ t("订阅源") }}</p>
+            <p class="st-stat-value">{{ summary.total }}</p>
+          </div>
+          <div class="st-stat-cell">
+            <p class="st-stat-label">{{ t("已启用") }}</p>
+            <p class="st-stat-value">{{ summary.enabled }}</p>
+          </div>
+          <div class="st-stat-cell">
+            <p class="st-stat-label">{{ t("解析节点") }}</p>
+            <p class="st-stat-value">{{ summary.nodes }}</p>
+          </div>
+          <div class="st-stat-cell">
+            <p class="st-stat-label">{{ t("抓取异常") }}</p>
+            <p class="st-stat-value" :class="summary.errors > 0 ? 'text-danger' : ''">{{ summary.errors }}</p>
           </div>
         </div>
-        <div class="st-card flex items-center gap-3 p-3.5">
-          <span class="st-head-icon st-head-icon--green"><CheckCircle2 class="h-3.5 w-3.5" /></span>
-          <div class="min-w-0">
-            <p class="text-[11px] text-ink-3">{{ t("已启用") }}</p>
-            <p class="mono text-[18px] font-semibold leading-tight text-ink">{{ summary.enabled }}</p>
-          </div>
-        </div>
-        <div class="st-card flex items-center gap-3 p-3.5">
-          <span class="st-head-icon st-head-icon--teal"><Database class="h-3.5 w-3.5" /></span>
-          <div class="min-w-0">
-            <p class="text-[11px] text-ink-3">{{ t("解析节点") }}</p>
-            <p class="mono text-[18px] font-semibold leading-tight text-ink">{{ summary.nodes }}</p>
-          </div>
-        </div>
-        <div class="st-card flex items-center gap-3 p-3.5">
-          <span class="st-head-icon" :class="summary.errors > 0 ? 'st-head-icon--rose' : 'st-head-icon--amber'">
-            <CircleAlert class="h-3.5 w-3.5" />
-          </span>
-          <div class="min-w-0">
-            <p class="text-[11px] text-ink-3">{{ t("抓取异常") }}</p>
-            <p class="mono text-[18px] font-semibold leading-tight" :class="summary.errors > 0 ? 'text-danger' : 'text-ink'">
-              {{ summary.errors }}
-            </p>
-          </div>
-        </div>
-      </div>
+      </section>
 
-      <div v-if="loading && items.length === 0" class="st-card p-6 text-center text-xs text-ink-3">
-        {{ t("正在读取订阅源...") }}
-      </div>
+      <UiPageLoading v-if="loading && items.length === 0" :label="t('正在读取订阅源...')" />
       <div v-else-if="items.length === 0" class="st-card">
         <EmptyState
           :icon="Rss"
           :title="t('还没有订阅源')"
           :description="t('添加机场订阅链接后，可在「聚合分组」里组合并生成私有订阅链接。')"
         >
-          <UiButton variant="primary" size="sm" @click="openCreate">
-            <Plus class="h-3.5 w-3.5" />
-            {{ t("添加订阅源") }}
-          </UiButton>
+          <template #action>
+            <UiButton variant="primary" size="sm" @click="openCreate">
+              <Plus class="h-3.5 w-3.5" />
+              {{ t("添加订阅源") }}
+            </UiButton>
+          </template>
         </EmptyState>
       </div>
 

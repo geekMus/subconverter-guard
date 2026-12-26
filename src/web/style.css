@@ -1750,12 +1750,16 @@
 
   /* ---------------- 设置 / 系统分组 ---------------- */
   .st-settings-page {
-    gap: 10px;
+    gap: 12px;
+  }
+  .st-settings-form-page {
+    width: 100%;
+    max-width: 1160px;
   }
   .st-settings-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
+    gap: 12px;
     align-items: stretch;
   }
   .st-settings-section {
@@ -1972,9 +1976,6 @@
     .st-topbar {
       padding: 0 12px;
     }
-    .st-main {
-      padding: 12px;
-    }
     .st-settings-grid {
       grid-template-columns: minmax(0, 1fr);
     }
@@ -2090,12 +2091,6 @@
     font-size: 15px;
     font-weight: 650;
     letter-spacing: -0.02em;
-  }
-  .st-main {
-    padding: 18px;
-  }
-  .st-page {
-    gap: 14px;
   }
   .st-nav-item {
     position: relative;
@@ -2554,9 +2549,6 @@
   }
 
   @media (max-width: 1023px) {
-    .st-main {
-      padding: 12px;
-    }
     .st-overview {
       flex: none;
     }
@@ -2944,7 +2936,7 @@
 
   @media (max-width: 1023px) {
     .st-main {
-      padding: 14px;
+      padding: 16px;
     }
     .st-topbar {
       padding: 0 14px;

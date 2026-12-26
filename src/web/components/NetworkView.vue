@@ -308,7 +308,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="st-page st-settings-page st-network-page">
+  <div class="st-page st-settings-page st-network-page st-settings-form-page">
     <DraftSaveBar
       :dirty="dirty"
       :dirty-count="dirtyCount"

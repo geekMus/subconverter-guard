@@ -37,6 +37,7 @@ import {
   roleLabel,
   ruleStatusLabel,
 } from "../../ruleCenterUi";
+import UiCollapse from "../ui/UiCollapse.vue";
 import "./rule-inspect.css";
 
 const props = defineProps<{
@@ -626,7 +627,7 @@ function entryTags(tags?: string[]): string[] {
         </div>
       </header>
 
-      <template v-if="entriesOpen">
+      <UiCollapse :open="entriesOpen">
         <div class="ri-entry-toolbar">
           <div class="ri-search-box">
             <Search aria-hidden="true" />
@@ -671,8 +672,8 @@ function entryTags(tags?: string[]): string[] {
             {{ t("显示更多") }}
           </button>
         </div>
-      </template>
-      <p v-else class="ri-empty-note">
+      </UiCollapse>
+      <p v-if="!entriesOpen" class="ri-empty-note">
         {{ t("展开后可查看逐条规则、目标分组、角色与功能标签") }}
       </p>
     </section>
@@ -703,28 +704,30 @@ function entryTags(tags?: string[]): string[] {
         </div>
       </header>
 
-      <div v-if="groupsOpen" class="ri-group-grid">
-        <div v-for="group in report.groups" :key="group.name" class="ri-group-card">
-          <div class="ri-group-head">
-            <strong class="ri-group-name">{{ group.name }}</strong>
-            <span class="ri-badge ri-badge--muted">{{ group.kind }}</span>
-            <span class="ri-badge">{{ roleLabel(group.role) }}</span>
-          </div>
-          <div v-if="group.members.length" class="ri-group-members">
-            <span
-              v-for="(member, idx) in group.members.slice(0, 6)"
-              :key="idx"
-              class="ri-chip ri-chip--mono"
-            >
-              {{ groupMemberLabel(member) }}
-            </span>
-            <span v-if="group.members.length > 6" class="ri-chip">
-              +{{ group.members.length - 6 }}
-            </span>
+      <UiCollapse :open="groupsOpen">
+        <div class="ri-group-grid">
+          <div v-for="group in report.groups" :key="group.name" class="ri-group-card">
+            <div class="ri-group-head">
+              <strong class="ri-group-name">{{ group.name }}</strong>
+              <span class="ri-badge ri-badge--muted">{{ group.kind }}</span>
+              <span class="ri-badge">{{ roleLabel(group.role) }}</span>
+            </div>
+            <div v-if="group.members.length" class="ri-group-members">
+              <span
+                v-for="(member, idx) in group.members.slice(0, 6)"
+                :key="idx"
+                class="ri-chip ri-chip--mono"
+              >
+                {{ groupMemberLabel(member) }}
+              </span>
+              <span v-if="group.members.length > 6" class="ri-chip">
+                +{{ group.members.length - 6 }}
+              </span>
+            </div>
           </div>
         </div>
-      </div>
-      <p v-else class="ri-empty-note">
+      </UiCollapse>
+      <p v-if="!groupsOpen" class="ri-empty-note">
         {{ t("展开后可查看策略组成员、类型与角色") }}
       </p>
     </section>

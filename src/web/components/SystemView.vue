@@ -722,7 +722,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="st-page">
+  <div class="st-page st-settings-page">
     <UiPageLoading v-if="!ready" :label="t('正在加载系统信息...')" />
     <template v-else>
     <div class="st-settings-grid">
@@ -900,7 +900,7 @@ onMounted(() => {
             show-icon
             class="st-el-alert"
           />
-          <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
             <div>
               <label class="st-label st-label--required">{{ t("当前管理密码") }}</label>
               <el-input
