@@ -39,7 +39,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="st-page st-settings-page st-settings-form-page">
+  <div class="st-page st-settings-page">
     <UiPageLoading v-if="loading" :label="t('正在加载通知设置...')" />
     <div
       v-else-if="loadError && !settings"
