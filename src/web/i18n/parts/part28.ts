@@ -123,7 +123,8 @@ export const part28: Record<string, string> = {
   "暂无节点": "No nodes",
   "未配置公开访问地址，请手动在路径前补全域名。": "Public base URL is not set; prepend your domain manually.",
   "刷新源": "Refresh sources",
-  "配置订阅源、过滤与处理规则，下方实时预览输出节点": "Pick sources and pipeline rules; preview output nodes live below",
+  "配置订阅源、过滤与处理规则，保存后按所选分流规则输出":
+    "Pick sources and pipeline rules; the selected routing rule is applied on save",
   "例如 主力日常": "e.g. Daily Main",
   "记录用途或包含的机场": "Purpose or included providers",
   "仅选启用": "Enabled only",

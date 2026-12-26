@@ -3,7 +3,6 @@ import { t } from "@shared/i18n";
 import type {
   AggNodeSort,
   AggProfileInput,
-  AggProfilePreviewResponse,
   AggProfileView,
   AggSourceView,
   RemoteConfigItem,
@@ -24,7 +23,7 @@ import {
   Share2,
   Trash2,
 } from "lucide-vue-next";
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, onMounted, reactive, ref } from "vue";
 import { tagStyle } from "@shared/remoteConfig";
 import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
@@ -85,12 +84,6 @@ const form = reactive({
 });
 const formError = ref("");
 const saving = ref(false);
-
-// Live preview inside create/edit dialog
-const previewLoading = ref(false);
-const previewData = ref<AggProfilePreviewResponse | null>(null);
-let previewTimer: ReturnType<typeof setTimeout> | null = null;
-let previewSeq = 0;
 
 const nodesDialog = reactive({
   open: false,
@@ -415,62 +408,6 @@ async function refreshProfileSources(profile: AggProfileView) {
   }
 }
 
-function clearPreviewTimer() {
-  if (previewTimer !== null) {
-    clearTimeout(previewTimer);
-    previewTimer = null;
-  }
-}
-
-async function runPreview() {
-  if (!formOpen.value) return;
-  if (form.sourceIds.length === 0) {
-    previewData.value = null;
-    previewLoading.value = false;
-    return;
-  }
-  const seq = ++previewSeq;
-  previewLoading.value = true;
-  try {
-    const res = await api.previewAggProfile({
-      sourceIds: [...form.sourceIds],
-      includeKeywords: form.includeKeywords,
-      excludeKeywords: form.excludeKeywords,
-      regionGroups: false,
-      prefixSourceName: form.prefixSourceName,
-      dedupNodes: form.dedupNodes,
-      nodeSort: form.nodeSort,
-    });
-    if (seq === previewSeq) previewData.value = res;
-  } catch {
-    if (seq === previewSeq) previewData.value = null;
-  } finally {
-    if (seq === previewSeq) previewLoading.value = false;
-  }
-}
-
-function schedulePreview() {
-  clearPreviewTimer();
-  previewTimer = setTimeout(() => {
-    void runPreview();
-  }, 300);
-}
-
-watch(
-  [
-    () => form.sourceIds.join(","),
-    () => form.includeKeywords,
-    () => form.excludeKeywords,
-    () => form.regionGroups,
-    () => form.prefixSourceName,
-    () => form.dedupNodes,
-    () => form.nodeSort,
-  ],
-  () => {
-    if (formOpen.value) schedulePreview();
-  },
-);
-
 function syncFormRuleMode(url: string) {
   const trimmed = url.trim();
   if (!trimmed) {
@@ -510,9 +447,7 @@ function openCreate() {
   });
   syncFormRuleMode(fallbackRule);
   formError.value = "";
-  previewData.value = null;
   formOpen.value = true;
-  void runPreview();
 }
 
 function openEdit(profile: AggProfileView) {
@@ -532,14 +467,11 @@ function openEdit(profile: AggProfileView) {
   });
   syncFormRuleMode(profile.ruleConfigUrl || "");
   formError.value = "";
-  previewData.value = null;
   formOpen.value = true;
-  void runPreview();
 }
 
 function closeForm() {
   if (saving.value) return;
-  clearPreviewTimer();
   formOpen.value = false;
 }
 
@@ -585,7 +517,6 @@ async function submitForm() {
     const saved = editing.value
       ? await api.updateAggProfile(editing.value.id, payload)
       : await api.createAggProfile(payload);
-    clearPreviewTimer();
     formOpen.value = false;
     emit(
       "notify",
@@ -639,9 +570,6 @@ onMounted(() => {
   void load();
 });
 
-onBeforeUnmount(() => {
-  clearPreviewTimer();
-});
 </script>
 
 <template>
@@ -1020,7 +948,7 @@ onBeforeUnmount(() => {
     <UiDialog
       :open="formOpen"
       :title="editing ? t('编辑聚合分组') : t('新建聚合分组')"
-      :description="t('配置订阅源、过滤与处理规则，下方实时预览输出节点')"
+      :description="t('配置订阅源、过滤与处理规则，保存后按所选分流规则输出')"
       size="lg"
       @update:open="(value) => !value && closeForm()"
     >
@@ -1211,42 +1139,6 @@ onBeforeUnmount(() => {
           <p class="st-hint">{{ t("支持 http(s):// 规则链接或本站 /__sg/rules/ 路径；导出时仍可临时更换。") }}</p>
         </div>
 
-        <!-- Live preview panel -->
-        <section class="rounded-card border border-line bg-soft p-3">
-          <div class="flex flex-wrap items-center gap-2 text-xs">
-            <span class="font-semibold text-ink">{{ t("实时预览") }}</span>
-            <span v-if="previewLoading" class="text-ink-3">{{ t("计算中...") }}</span>
-            <template v-else-if="previewData">
-              <el-tag class="st-pill st-pill--compact st-pill--ok mono">
-                {{ t("输出 {count} / {raw}", { count: previewData.total, raw: previewData.totalRaw }) }}
-              </el-tag>
-              <el-tag v-if="previewData.dedupedCount > 0" class="st-pill st-pill--compact st-pill--accent mono">
-                {{ t("去重 {count}", { count: previewData.dedupedCount }) }}
-              </el-tag>
-            </template>
-            <span v-else class="text-ink-3">{{ t("选择订阅源后显示预览") }}</span>
-          </div>
-
-          <div v-if="previewData && previewData.regions.length > 0" class="mt-2 flex flex-wrap gap-1.5">
-            <span
-              v-for="region in previewData.regions"
-              :key="region.name"
-              class="rounded-full border border-line bg-surface px-2 py-0.5 text-[10.5px] text-ink-2"
-            >
-              {{ region.name }} · {{ region.count }}
-            </span>
-          </div>
-
-          <div v-if="previewData && previewData.protocols.length > 0" class="mt-2 flex flex-wrap gap-1.5">
-            <span
-              v-for="proto in previewData.protocols"
-              :key="proto.name"
-              class="mono rounded border border-line bg-surface px-1.5 py-0.5 text-[10.5px] uppercase text-ink-3"
-            >
-              {{ proto.name }} {{ proto.count }}
-            </span>
-          </div>
-        </section>
       </form>
       <template #footer>
         <UiButton variant="quiet" size="sm" :disabled="saving" @click="closeForm">{{ t("取消") }}</UiButton>
