@@ -40,7 +40,7 @@ import type { DataTableColumn } from "./ui/dataTable";
 
 const emit = defineEmits<{
   notify: [msg: string, tone?: "ok" | "err"];
-  openPublicSettings: [section?: "services" | "shortlink"];
+  openPublicSettings: [section?: "services" | "shortlink" | "base-url"];
 }>();
 
 const { isCopied, markCopied } = useCopyFeedback();
@@ -181,7 +181,9 @@ let loadSeq = 0;
 let clockTimer: number | undefined;
 
 const publicBase = computed(() =>
-  (settings.value?.shortLinkPublicBaseUrl ?? "").trim().replace(/\/+$/, ""),
+  (settings.value?.publicBaseUrl || settings.value?.shortLinkPublicBaseUrl || "")
+    .trim()
+    .replace(/\/+$/, ""),
 );
 
 const emptyText = computed(() =>
@@ -617,6 +619,15 @@ onBeforeUnmount(() => {
             {{ t("查看公开服务配置") }}
           </UiButton>
         </div>
+        <div v-if="settings && !publicBase" class="st-shortlink-notice" role="status">
+          <span class="st-shortlink-notice-main">
+            <CircleAlert class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>{{ t("尚未配置公开访问地址：配置公网域名后才能生成并复制可直接分享的完整短链") }}</span>
+          </span>
+          <UiButton variant="primary" size="sm" @click="emit('openPublicSettings', 'base-url')">
+            {{ t("去配置") }}
+          </UiButton>
+        </div>
       </section>
 
       <form class="st-card st-toolbar-card st-shortlink-toolbar" @submit.prevent="applyFilters">
@@ -872,7 +883,7 @@ onBeforeUnmount(() => {
 
           <section class="space-y-2.5">
             <p class="st-rule-title">{{ t("短链地址") }}</p>
-            <div class="flex items-start gap-2 rounded-field border border-line bg-soft px-3 py-2">
+            <div v-if="publicBase" class="flex items-start gap-2 rounded-field border border-line bg-soft px-3 py-2">
               <code class="mono min-w-0 flex-1 break-all text-[12px] leading-relaxed text-ink">{{ shortUrlOf(selected) }}</code>
               <UiButton
                 variant="ghost"
@@ -888,9 +899,22 @@ onBeforeUnmount(() => {
                 {{ isCopied(shortCopyKey(selected)) ? t("已复制") : t("复制") }}
               </UiButton>
             </div>
-            <p v-if="!publicBase" class="st-hint">
-              {{ t("还没有配置公开访问地址，目前会显示和复制相对路径；可以到「公开服务配置 → 更多设置 → 短链」填写完整域名。") }}
-            </p>
+            <div v-else class="st-shortlink-setup-row" role="status">
+              <div class="min-w-0 flex-1 text-xs leading-relaxed text-ink-2">
+                <p class="font-medium text-ink">{{ t("请先配置公开访问地址") }}</p>
+                <p class="mt-0.5 text-[11.5px] text-ink-3">
+                  {{ t("配置公网域名后即可生成并复制完整短链（当前短码：/d/{code}）。", { code: selected.code }) }}
+                </p>
+              </div>
+              <UiButton
+                variant="primary"
+                size="sm"
+                class="shrink-0"
+                @click="detailOpen = false; emit('openPublicSettings', 'base-url')"
+              >
+                {{ t("去配置") }}
+              </UiButton>
+            </div>
           </section>
 
           <section class="space-y-2.5">
@@ -898,7 +922,7 @@ onBeforeUnmount(() => {
             <div class="flex items-start gap-2 rounded-field border border-line bg-soft px-3 py-2">
               <code class="mono min-w-0 flex-1 break-all text-[12px] leading-relaxed text-ink">{{ targetUrlOf(selected) }}</code>
               <UiButton
-                v-if="!isMaskedUrl(selected.targetPath)"
+                v-if="publicBase && !isMaskedUrl(selected.targetPath)"
                 variant="ghost"
                 size="sm"
                 class="st-copy-compact shrink-0"
@@ -912,7 +936,7 @@ onBeforeUnmount(() => {
                 {{ isCopied(targetCopyKey(selected)) ? t("已复制") : t("复制") }}
               </UiButton>
               <UiButton
-                v-else
+                v-else-if="isMaskedUrl(selected.targetPath)"
                 variant="ghost"
                 size="sm"
                 class="st-copy-compact shrink-0"
@@ -924,6 +948,9 @@ onBeforeUnmount(() => {
                 {{ t("解锁") }}
               </UiButton>
             </div>
+            <p v-if="!publicBase" class="st-hint">
+              {{ t("配置公开访问地址后可复制完整链接。") }}
+            </p>
             <p class="st-hint">
               {{ t("访问 /d/{code} 会直接走该 /sub 链接的转换、防护、缓存与日志流程；请求日志里会同时记录短码和完整链接。", { code: selected.code }) }}
             </p>
@@ -1067,6 +1094,18 @@ onBeforeUnmount(() => {
 .st-shortlink-notice > .st-btn {
   flex: none;
   min-height: 34px;
+}
+
+.st-shortlink-setup-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 12px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--st-warn) 35%, var(--st-line));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--st-warn) 7%, var(--st-bg));
 }
 
 .st-shortlink-summary-grid {

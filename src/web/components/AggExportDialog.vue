@@ -4,9 +4,9 @@ import type { AggOutputFormat, AggProfileView, RemoteConfigItem } from "@shared/
 import {
   Check,
   ChevronDown,
-  CircleAlert,
   Copy,
   ExternalLink,
+  Globe,
   Scissors,
   Smartphone,
   Sparkles,
@@ -41,7 +41,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   "update:open": [open: boolean];
   notify: [msg: string, tone?: "ok" | "err"];
-  openPublicSettings: [section?: "services" | "shortlink"];
+  openPublicSettings: [section?: "services" | "shortlink" | "base-url"];
 }>();
 
 const { isCopied, markCopied, clearCopyFeedback } = useCopyFeedback();
@@ -220,7 +220,7 @@ async function createConvertShortLink() {
 
 function goConfigureBaseUrl() {
   emit("update:open", false);
-  emit("openPublicSettings", "services");
+  emit("openPublicSettings", "base-url");
 }
 </script>
 
@@ -233,19 +233,20 @@ function goConfigureBaseUrl() {
     @update:open="emit('update:open', $event)"
   >
     <div v-if="profile" class="st-exp-body">
-      <div v-if="!hasPublicBase" class="st-exp-banner" role="status">
-        <CircleAlert class="h-4 w-4 shrink-0 text-warn" />
-        <div class="min-w-0 flex-1">
-          <p class="text-xs font-semibold text-ink">{{ t("尚未配置公开访问地址") }}</p>
-          <p class="mt-0.5 text-[11.5px] leading-relaxed text-ink-2">
-            {{ t("配置后即可生成完整订阅链接、二维码、一键导入与规则转换短链。") }}
-          </p>
-        </div>
-        <UiButton variant="quiet" size="sm" @click="goConfigureBaseUrl">
-          {{ t("去配置") }}
+      <div v-if="!hasPublicBase" class="st-exp-setup-gate" role="status">
+        <span class="st-exp-setup-icon" aria-hidden="true">
+          <Globe class="h-5 w-5" />
+        </span>
+        <h3 class="text-sm font-semibold text-ink">{{ t("请先配置公开访问地址") }}</h3>
+        <p class="max-w-md text-xs leading-relaxed text-ink-2">
+          {{ t("导出完整订阅链接、二维码、一键导入与规则转换短链前，需要先设置本站公网域名（如 https://sub.example.com）。配置完成后即可直接使用。") }}
+        </p>
+        <UiButton variant="primary" size="sm" @click="goConfigureBaseUrl">
+          {{ t("前往配置公开访问地址") }}
         </UiButton>
       </div>
 
+      <template v-else>
       <!-- Format selector cards -->
       <div class="st-exp-section">
         <p class="st-exp-label">{{ t("选择客户端 / 输出格式") }}</p>
@@ -279,7 +280,7 @@ function goConfigureBaseUrl() {
           </div>
           <span class="inline-flex items-center gap-1.5 text-[11px] text-ok">
             <span class="h-1.5 w-1.5 rounded-full bg-ok" aria-hidden="true" />
-            {{ hasPublicBase ? t("已就绪 · 可直接导入") : t("仅相对路径") }}
+            {{ t("已就绪 · 可直接导入") }}
           </span>
         </div>
         <div class="st-exp-output-row">
@@ -424,6 +425,7 @@ function goConfigureBaseUrl() {
           </div>
         </UiCollapse>
       </div>
+      </template>
     </div>
 
     <template #footer>
@@ -438,15 +440,26 @@ function goConfigureBaseUrl() {
   flex-direction: column;
   gap: 14px;
 }
-.st-exp-banner {
+.st-exp-setup-gate {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   align-items: center;
   gap: 10px;
-  padding: 10px 12px;
-  border: 1px solid color-mix(in srgb, var(--st-warn) 38%, var(--st-line));
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--st-warn) 7%, var(--st-bg));
+  padding: 28px 20px;
+  border: 1px solid var(--st-line);
+  border-radius: 12px;
+  background: var(--st-bg-soft);
+  text-align: center;
+}
+.st-exp-setup-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  background: var(--st-brand-soft);
+  color: var(--st-brand-text);
 }
 .st-exp-section {
   display: flex;

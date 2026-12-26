@@ -439,6 +439,7 @@ pub fn own_gateway_authorities(
     {
         push(authority_from_host_header(forwarded));
     }
+    push(authority_from_url(&settings.public_base_url));
     push(authority_from_url(&settings.short_link_public_base_url));
     push(authority_from_url(&settings.node_mask_public_base_url));
     if let Some(port) = bind_port {

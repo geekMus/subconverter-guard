@@ -10,7 +10,6 @@ import type {
 } from "@shared/types";
 import {
   Check,
-  ChevronDown,
   ChevronRight,
   CircleAlert,
   Copy,
@@ -33,7 +32,6 @@ import AggNodesDialog from "./AggNodesDialog.vue";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import UiButton from "./ui/UiButton.vue";
-import UiCollapse from "./ui/UiCollapse.vue";
 import UiDialog from "./ui/UiDialog.vue";
 import UiPageLoading from "./ui/UiPageLoading.vue";
 import UiSegmented from "./ui/UiSegmented.vue";
@@ -42,7 +40,8 @@ import UiSwitch from "./ui/UiSwitch.vue";
 
 const emit = defineEmits<{
   notify: [msg: string, tone?: "ok" | "err"];
-  openPublicSettings: [section?: "services" | "shortlink"];
+  openPublicSettings: [section?: "services" | "shortlink" | "base-url"];
+  openSources: [];
 }>();
 
 const { isCopied, markCopied } = useCopyFeedback();
@@ -83,7 +82,6 @@ const saving = ref(false);
 // Live preview inside create/edit dialog
 const previewLoading = ref(false);
 const previewData = ref<AggProfilePreviewResponse | null>(null);
-const previewNodesOpen = ref(false);
 let previewTimer: ReturnType<typeof setTimeout> | null = null;
 let previewSeq = 0;
 
@@ -91,7 +89,6 @@ const nodesDialog = reactive({
   open: false,
   profileId: null as number | null,
   title: "",
-  initialRegion: "",
 });
 
 const exportDialog = reactive({
@@ -191,7 +188,7 @@ async function load() {
       publicAggregationEnabled.value = settings.publicAggregationEnabled !== false;
       publicConvertEnabled.value = settings.publicConvertEnabled !== false;
       shortLinkEnabled.value = settings.shortLinkEnabled !== false;
-      publicBaseUrl.value = settings.publicBaseUrl || "";
+      publicBaseUrl.value = (settings.publicBaseUrl || settings.shortLinkPublicBaseUrl || "").trim();
       remoteConfigs.value = Array.isArray(settings.remoteConfigs) ? settings.remoteConfigs : [];
     }
     if (exportDialog.open && exportDialog.profile) {
@@ -244,11 +241,15 @@ function openExport(profile: AggProfileView) {
   exportDialog.open = true;
 }
 
-function openNodes(profile: AggProfileView, initialRegion = "") {
+function openNodes(profile: AggProfileView) {
   nodesDialog.profileId = profile.id;
   nodesDialog.title = t("输出节点 · {name}", { name: profile.name });
-  nodesDialog.initialRegion = initialRegion;
   nodesDialog.open = true;
+}
+
+function goAddSources() {
+  closeForm();
+  emit("openSources");
 }
 
 async function toggleEnabled(profile: AggProfileView, nextEnabled: boolean) {
@@ -388,7 +389,6 @@ function openCreate() {
     enabled: true,
   });
   formError.value = "";
-  previewNodesOpen.value = false;
   previewData.value = null;
   formOpen.value = true;
   void runPreview();
@@ -409,7 +409,6 @@ function openEdit(profile: AggProfileView) {
     enabled: profile.enabled,
   });
   formError.value = "";
-  previewNodesOpen.value = false;
   previewData.value = null;
   formOpen.value = true;
   void runPreview();
@@ -579,6 +578,21 @@ onBeforeUnmount(() => {
         </UiButton>
       </section>
 
+      <section v-if="!normalizedBaseUrl" class="st-service-banner" role="status">
+        <div class="st-service-banner-main">
+          <span class="st-head-icon st-head-icon--amber"><CircleAlert class="h-3.5 w-3.5" /></span>
+          <div class="min-w-0">
+            <h3 class="st-service-banner-title">{{ t("尚未配置公开访问地址") }}</h3>
+            <p class="st-service-banner-desc">
+              {{ t("请先设置本站公网域名，配置完成后即可复制完整订阅链接、扫码订阅或一键导入客户端。") }}
+            </p>
+          </div>
+        </div>
+        <UiButton variant="primary" size="sm" @click="emit('openPublicSettings', 'base-url')">
+          {{ t("前往配置") }}
+        </UiButton>
+      </section>
+
       <!-- Compact filter + public base URL status pill -->
       <section v-if="profiles.length > 0" class="st-agg-toolbar">
         <div class="min-w-[180px] flex-1">
@@ -597,20 +611,32 @@ onBeforeUnmount(() => {
           <UiSegmented v-model="statusFilter" :options="statusOptions" />
         </div>
         <button
+          v-if="normalizedBaseUrl"
           type="button"
-          class="st-agg-base-pill"
-          :class="normalizedBaseUrl ? 'is-ready' : 'is-warn'"
-          @click="emit('openPublicSettings', 'services')"
+          class="st-agg-base-pill is-ready"
+          @click="emit('openPublicSettings', 'base-url')"
         >
-          <span class="h-1.5 w-1.5 shrink-0 rounded-full" :class="normalizedBaseUrl ? 'bg-ok' : 'bg-warn'" />
-          <span v-if="normalizedBaseUrl" class="mono truncate">{{ baseHostLabel }}</span>
-          <span v-else>{{ t("未配置公开地址 · 去配置") }}</span>
+          <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-ok" />
+          <span class="mono truncate">{{ baseHostLabel }}</span>
         </button>
       </section>
 
       <UiPageLoading v-if="loading && profiles.length === 0" :label="t('正在读取聚合分组...')" />
       <div v-else-if="profiles.length === 0" class="st-card">
         <EmptyState
+          v-if="sources.length === 0"
+          :icon="Layers"
+          :title="t('请先添加订阅源')"
+          :description="t('聚合分组需要将一个或多个订阅源组合输出，请先前往「订阅源」添加至少一条上游订阅。')"
+        >
+          <template #action>
+            <UiButton variant="primary" size="sm" @click="emit('openSources')">
+              {{ t("前往添加订阅源") }}
+            </UiButton>
+          </template>
+        </EmptyState>
+        <EmptyState
+          v-else
           :icon="Layers"
           :title="t('还没有聚合分组')"
           :description="t('新建分组并选择订阅源，即可生成自动识别客户端的私有订阅链接。')"
@@ -713,23 +739,8 @@ onBeforeUnmount(() => {
               <span v-if="profile.sourceIds.length === 0" class="text-[11px] text-warn">{{ t("未选订阅源") }}</span>
             </div>
 
-            <!-- Clickable region distribution chips -->
-            <div v-if="profile.regionGroups && profile.groups.length > 0" class="mt-2.5 flex flex-wrap gap-1.5">
-              <button
-                v-for="group in profile.groups"
-                :key="group.name"
-                type="button"
-                class="st-agg-region-chip"
-                :title="t('查看 {region} 节点', { region: group.name })"
-                @click="openNodes(profile, group.name)"
-              >
-                <span>{{ group.name }}</span>
-                <span class="mono text-ink-3">{{ group.count }}</span>
-              </button>
-            </div>
-
-            <!-- Minimal quick-copy bar (auto-detect link) -->
-            <div class="st-agg-link-bar mt-3">
+            <!-- Minimal quick-copy bar (only when public base URL is configured) -->
+            <div v-if="normalizedBaseUrl" class="st-agg-link-bar mt-3">
               <span class="st-agg-auto-badge">{{ t("自动识别") }}</span>
               <code class="mono min-w-0 flex-1 truncate text-[11.5px] text-ink-2" :title="quickProfileUrl(profile)">
                 {{ quickProfileUrl(profile) }}
@@ -815,7 +826,6 @@ onBeforeUnmount(() => {
       mode="profile"
       :target-id="nodesDialog.profileId"
       :title="nodesDialog.title"
-      :initial-region="nodesDialog.initialRegion"
       @update:open="(val) => (nodesDialog.open = val)"
       @notify="(msg, tone) => emit('notify', msg, tone)"
     />
@@ -850,9 +860,15 @@ onBeforeUnmount(() => {
               <UiButton type="button" variant="ghost" size="sm" class="h-7 px-2 text-[11px]" @click="clearSources">{{ t("清空") }}</UiButton>
             </div>
           </div>
-          <p v-if="sources.length === 0" class="rounded-field border border-line bg-soft px-3 py-2 text-xs text-ink-3">
-            {{ t("还没有订阅源，请先到「订阅源」页添加。") }}
-          </p>
+          <div
+            v-if="sources.length === 0"
+            class="flex flex-wrap items-center justify-between gap-2 rounded-field border border-line bg-soft px-3 py-2.5 text-xs text-ink-2"
+          >
+            <span>{{ t("还没有订阅源，请先到「订阅源」页添加。") }}</span>
+            <UiButton type="button" variant="quiet" size="sm" @click="goAddSources">
+              {{ t("前往添加订阅源") }}
+            </UiButton>
+          </div>
           <div v-else class="st-scroll-stable grid max-h-48 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
             <label
               v-for="source in sources"
@@ -947,34 +963,18 @@ onBeforeUnmount(() => {
 
         <!-- Live preview panel -->
         <section class="rounded-card border border-line bg-soft p-3">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex flex-wrap items-center gap-2 text-xs">
-              <span class="font-semibold text-ink">{{ t("实时预览") }}</span>
-              <span v-if="previewLoading" class="text-ink-3">{{ t("计算中...") }}</span>
-              <template v-else-if="previewData">
-                <el-tag class="st-pill st-pill--compact st-pill--ok mono">
-                  {{ t("输出 {count} / {raw}", { count: previewData.total, raw: previewData.totalRaw }) }}
-                </el-tag>
-                <el-tag v-if="previewData.dedupedCount > 0" class="st-pill st-pill--compact st-pill--accent mono">
-                  {{ t("去重 {count}", { count: previewData.dedupedCount }) }}
-                </el-tag>
-              </template>
-              <span v-else class="text-ink-3">{{ t("选择订阅源后显示预览") }}</span>
-            </div>
-            <UiButton
-              v-if="previewData && previewData.nodes.length > 0"
-              type="button"
-              variant="ghost"
-              size="sm"
-              class="h-7 px-2 text-[11px]"
-              @click="previewNodesOpen = !previewNodesOpen"
-            >
-              <ChevronDown
-                class="h-3.5 w-3.5 transition-transform duration-200"
-                :class="{ 'rotate-180': previewNodesOpen }"
-              />
-              {{ previewNodesOpen ? t("收起节点") : t("预览节点") }}
-            </UiButton>
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <span class="font-semibold text-ink">{{ t("实时预览") }}</span>
+            <span v-if="previewLoading" class="text-ink-3">{{ t("计算中...") }}</span>
+            <template v-else-if="previewData">
+              <el-tag class="st-pill st-pill--compact st-pill--ok mono">
+                {{ t("输出 {count} / {raw}", { count: previewData.total, raw: previewData.totalRaw }) }}
+              </el-tag>
+              <el-tag v-if="previewData.dedupedCount > 0" class="st-pill st-pill--compact st-pill--accent mono">
+                {{ t("去重 {count}", { count: previewData.dedupedCount }) }}
+              </el-tag>
+            </template>
+            <span v-else class="text-ink-3">{{ t("选择订阅源后显示预览") }}</span>
           </div>
 
           <div v-if="previewData && previewData.regions.length > 0" class="mt-2 flex flex-wrap gap-1.5">
@@ -996,22 +996,6 @@ onBeforeUnmount(() => {
               {{ proto.name }} {{ proto.count }}
             </span>
           </div>
-
-          <UiCollapse :open="previewNodesOpen && Boolean(previewData && previewData.nodes.length > 0)">
-            <div v-if="previewData" class="mt-2.5 max-h-52 overflow-y-auto rounded-field border border-line bg-surface">
-              <div
-                v-for="node in previewData.nodes.slice(0, 30)"
-                :key="node.index"
-                class="flex items-center justify-between gap-2 border-b border-line px-2.5 py-1.5 text-[11.5px] last:border-b-0"
-              >
-                <span class="min-w-0 flex-1 truncate text-ink">{{ node.name }}</span>
-                <span class="mono shrink-0 text-[10.5px] uppercase text-ink-3">{{ node.protocol }}</span>
-              </div>
-              <p v-if="previewData.nodes.length > 30" class="px-2.5 py-1.5 text-center text-[11px] text-ink-3">
-                {{ t("仅展示前 30 条，保存后可通过「查看节点」浏览全部") }}
-              </p>
-            </div>
-          </UiCollapse>
         </section>
       </form>
       <template #footer>
@@ -1136,30 +1120,6 @@ onBeforeUnmount(() => {
 @media (max-width: 639px) {
   .st-agg-node-btn {
     min-height: 36px;
-  }
-}
-.st-agg-region-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 8px;
-  border: 1px solid var(--st-line);
-  border-radius: 999px;
-  background: var(--st-bg-soft);
-  color: var(--st-ink-2);
-  font-size: 11px;
-  line-height: 1.5;
-  cursor: pointer;
-  transition:
-    border-color var(--st-t-fast) var(--st-ease),
-    color var(--st-t-fast) var(--st-ease),
-    background-color var(--st-t-fast) var(--st-ease);
-}
-@media (hover: hover) and (pointer: fine) {
-  .st-agg-region-chip:hover {
-    border-color: var(--st-brand-line);
-    background: var(--st-brand-soft);
-    color: var(--st-brand-text);
   }
 }
 .st-agg-link-bar {
