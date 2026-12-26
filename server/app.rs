@@ -2692,6 +2692,7 @@ mod tests {
         let state = AppState::new(cfg).unwrap();
         let now = crate::db::now_ms();
         let secret_sub = "https://panel.example.com/api/v1/client/subscribe?token=secret123456";
+        let secret_sub_id = "subid_secret_987654";
         let secret_source = "https://provider.example.com/feed/aggsecret9876";
         let secret_short_target = format!("/sub?target=clash&url={secret_sub}");
         let log_tx = state.log_tx.clone();
@@ -2709,15 +2710,15 @@ mod tests {
                 config_url: "https://rules.example.com/config/myrule9988".into(),
                 sub_urls: vec![secret_sub.into()],
                 sub_domains: vec!["panel.example.com".into()],
-                sub_ids: vec!["id-1".into()],
+                sub_ids: vec![secret_sub_id.into()],
                 status_code: 200,
                 upstream_status: Some(200),
                 latency_ms: 5,
                 response_bytes: 128,
                 action: crate::models::RequestAction::Allow,
                 matched_rule_id: None,
-                matched_rule_type: None,
-                matched_rule_value: None,
+                matched_rule_type: Some(crate::models::BlacklistType::SubId),
+                matched_rule_value: Some(secret_sub_id.into()),
                 error_message: None,
                 userinfo: None,
                 response_kind: Some("subscription".into()),
@@ -2788,7 +2789,7 @@ mod tests {
             .unwrap();
         assert_eq!(forbid_settings.status(), StatusCode::FORBIDDEN);
 
-        // 黑名单与订阅统计打码。
+        // 黑名单（url + sub_id）、概览统计 topSubIds 与订阅统计（subId/key/subUrls）均应打码。
         let url_rule: serde_json::Value = auth(client.post(format!("{admin_base}/api/admin/blacklist")))
             .json(&json!({ "type": "url", "pattern": secret_sub }))
             .send()
@@ -2801,6 +2802,27 @@ mod tests {
         assert!(url_rule["pattern"].as_str().unwrap().contains("panel.example.com"));
         assert!(url_rule["pattern"].as_str().unwrap().contains(crate::secure_store::MASK_BULLET));
         assert!(!url_rule["pattern"].as_str().unwrap().contains("secret123456"));
+        let sub_id_rule: serde_json::Value = auth(client.post(format!("{admin_base}/api/admin/blacklist")))
+            .json(&json!({ "type": "sub_id", "pattern": secret_sub_id }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let sub_id_rule_id = sub_id_rule["id"].as_i64().unwrap();
+        assert!(sub_id_rule["pattern"].as_str().unwrap().contains(crate::secure_store::MASK_BULLET));
+        assert!(!sub_id_rule["pattern"].as_str().unwrap().contains(secret_sub_id));
+        let stats: serde_json::Value =
+            auth(client.get(format!("{admin_base}/api/admin/stats?hours=24")))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+        assert!(stats["topSubIds"][0]["value"].as_str().unwrap().contains(crate::secure_store::MASK_BULLET));
+        assert!(!stats["topSubIds"][0]["value"].as_str().unwrap().contains(secret_sub_id));
         let subs: Vec<serde_json::Value> =
             auth(client.get(format!("{admin_base}/api/admin/subscriptions?hours=24")))
                 .send()
@@ -2810,6 +2832,9 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(subs[0]["domains"][0], "panel.example.com");
+        assert!(subs[0]["subId"].as_str().unwrap().contains(crate::secure_store::MASK_BULLET));
+        assert!(!subs[0]["subId"].as_str().unwrap().contains(secret_sub_id));
+        assert!(!subs[0]["key"].as_str().unwrap().contains(secret_sub_id));
         assert!(subs[0]["subUrls"][0].as_str().unwrap().contains(crate::secure_store::MASK_BULLET));
         assert!(!subs[0]["subUrls"][0].as_str().unwrap().contains("secret123456"));
 
@@ -2822,6 +2847,8 @@ mod tests {
             .await
             .unwrap();
         assert!(!logs["items"][0]["requestUrl"].as_str().unwrap().contains("secret123456"));
+        assert!(!logs["items"][0]["subIds"][0].as_str().unwrap().contains(secret_sub_id));
+        assert!(!logs["items"][0]["matchedRuleValue"].as_str().unwrap().contains(secret_sub_id));
         let detail: serde_json::Value =
             auth(client.get(format!("{admin_base}/api/admin/logs/{}", log.id)))
                 .send()
@@ -2831,6 +2858,8 @@ mod tests {
                 .await
                 .unwrap();
         assert!(!detail["resolvedUrl"].as_str().unwrap().contains("secret123456"));
+        assert!(!detail["subIds"][0].as_str().unwrap().contains(secret_sub_id));
+        assert!(!detail["matchedRuleValue"].as_str().unwrap().contains(secret_sub_id));
         let created_link: serde_json::Value =
             auth(client.post(format!("{admin_base}/api/admin/short-links")))
                 .json(&json!({ "targetPath": secret_short_target, "note": "n1" }))
@@ -2882,8 +2911,19 @@ mod tests {
                 .unwrap()
                 .contains("secret123456")
         );
+        assert!(
+            !exported["blacklist"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|item| item["type"] == "sub_id")
+                .unwrap()["pattern"]
+                .as_str()
+                .unwrap()
+                .contains(secret_sub_id)
+        );
 
-        // 脱敏态修改聚合源/URL 黑名单时误传打码串或空串，数据库原地址不得被覆盖。
+        // 脱敏态修改聚合源/URL/订阅 ID 黑名单时误传打码串或空串，数据库原值不得被覆盖。
         auth(client.patch(format!("{admin_base}/api/admin/aggregation/sources/{source_id}")))
             .json(&json!({ "name": "Renamed", "url": masked_src }))
             .send()
@@ -2914,8 +2954,17 @@ mod tests {
             db.get_blacklist_by_id(url_rule_id).unwrap().unwrap().pattern,
             secret_sub
         );
+        auth(client.patch(format!("{admin_base}/api/admin/blacklist/{sub_id_rule_id}")))
+            .json(&json!({ "pattern": sub_id_rule["pattern"], "reason": "kept-id" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            db.get_blacklist_by_id(sub_id_rule_id).unwrap().unwrap().pattern,
+            secret_sub_id
+        );
 
-        // SSE 实时日志流未解锁时保留域名并打码。
+        // SSE 实时日志流未解锁时保留域名并打码（含 subIds 与 matchedRuleValue）。
         let mut sse = auth(client.get(format!("{admin_base}/api/admin/events")))
             .send()
             .await
@@ -2936,6 +2985,7 @@ mod tests {
         let event_text = String::from_utf8_lossy(&event_chunk);
         assert!(event_text.contains("panel.example.com"));
         assert!(!event_text.contains("secret123456"));
+        assert!(!event_text.contains(secret_sub_id));
 
         // 3. 完成 Star 验证后：开关默认仍开启（保持打码），关闭后立即解锁完整明文。
         star_store.insert_session(
@@ -2981,6 +3031,16 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(subs_full[0]["subUrls"][0], secret_sub);
+        assert_eq!(subs_full[0]["subId"], secret_sub_id);
+        let stats_full: serde_json::Value =
+            auth(client.get(format!("{admin_base}/api/admin/stats?hours=24")))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+        assert_eq!(stats_full["topSubIds"][0]["value"], secret_sub_id);
         let sources_full: serde_json::Value =
             auth(client.get(format!("{admin_base}/api/admin/aggregation/sources")))
                 .send()
@@ -4057,6 +4117,7 @@ mod tests {
         };
 
         let state = AppState::new(cfg).unwrap();
+        seed_unmasked_admin(&state);
         let (public_base, admin_base) = spawn_dual(state).await;
         let base = admin_base;
         let client = Client::new();
@@ -4332,6 +4393,7 @@ mod tests {
             ..RuntimeSettings::default()
         };
         let state = AppState::new(cfg).unwrap();
+        seed_unmasked_admin(&state);
         let (public_base, admin_base) = spawn_dual(state).await;
         let client = Client::new();
         let no_redirect = Client::builder()
@@ -5604,6 +5666,7 @@ mod tests {
         cfg.dev_frontend_url = None;
         cfg.default_settings.rate_limit_enabled = false;
         let state = AppState::new(cfg).unwrap();
+        seed_unmasked_admin(&state);
         let (public_base, admin_base) = spawn_dual(state).await;
         let client = Client::new();
         let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-admin-secret");

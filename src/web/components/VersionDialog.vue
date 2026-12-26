@@ -476,7 +476,22 @@ watch(
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-@media (max-width: 420px) {
+@media (max-width: 480px) {
+  .st-version-rows > div {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+
+  .st-version-rows dd,
+  .st-version-star,
+  .st-version-star-identity,
+  .st-version-star-meta {
+    align-items: flex-start;
+    justify-content: flex-start;
+    text-align: left;
+  }
+
   .st-version-links {
     grid-template-columns: minmax(0, 1fr);
   }

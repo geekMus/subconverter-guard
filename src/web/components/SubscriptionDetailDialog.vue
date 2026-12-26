@@ -2,11 +2,16 @@
 import { localeTag, t } from "@shared/i18n";
 import type { BlacklistType, RequestLogRecord, SubscriptionInsight } from "@shared/types";
 import { Check, ChevronRight, Copy, Lock, ShieldBan } from "lucide-vue-next";
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
 import { useCopyFeedback } from "../composables/useCopyFeedback";
-import { isMaskedUrl, useStarStatus } from "../composables/useStarStatus";
+import {
+  isMaskedUrl,
+  STAR_STATUS_EVENT,
+  URL_MASK_EVENT,
+  useStarStatus,
+} from "../composables/useStarStatus";
 import { ACTION_META, formatBytes, formatClock, formatFullTime, formatLatencyMs, formatTime } from "../format";
 import { ensureIpGeo } from "../ipGeo";
 import { useTableColumns } from "../tableColumns";
@@ -59,6 +64,9 @@ let detailSeq = 0;
 let resolveSeq = 0;
 
 function displayTitle(item: SubscriptionInsight): string {
+  if (item.subId && isMaskedUrl(item.subId) && item.domains[0]) {
+    return `${item.domains[0]} · ${item.subId}`;
+  }
   return item.subId || item.subUrls[0] || item.domains[0] || t("未知订阅");
 }
 
@@ -88,7 +96,7 @@ function expiryMeta(expire: number | null): { label: string; className: string }
 }
 
 function banPayloadFor(item: SubscriptionInsight): { type: BlacklistType; pattern: string } | null {
-  if (item.subId) return { type: "sub_id", pattern: item.subId };
+  if (item.subId && !isMaskedUrl(item.subId)) return { type: "sub_id", pattern: item.subId };
   if (item.subUrls[0] && !isMaskedUrl(item.subUrls[0])) return { type: "url", pattern: item.subUrls[0] };
   if (item.domains[0]) return { type: "domain", pattern: item.domains[0] };
   return null;
@@ -289,7 +297,7 @@ function loadDetail(item: SubscriptionInsight) {
     .finally(() => {
       if (seq === detailSeq) detailLoading.value = false;
     });
-  const logParams = item.subId
+  const logParams = item.subId && !isMaskedUrl(item.subId)
     ? { subId: item.subId, pageSize: 50 }
     : item.subUrls[0] && !isMaskedUrl(item.subUrls[0])
       ? { url: item.subUrls[0], pageSize: 50 }
@@ -334,6 +342,23 @@ function clearDetailData() {
   detailLoading.value = false;
   detailLogsLoading.value = false;
 }
+
+function handleDetailMaskRefresh() {
+  if (!props.open) return;
+  if (detailItem.value) {
+    loadDetail(detailItem.value);
+  }
+}
+
+onMounted(() => {
+  window.addEventListener(STAR_STATUS_EVENT, handleDetailMaskRefresh);
+  window.addEventListener(URL_MASK_EVENT, handleDetailMaskRefresh);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener(STAR_STATUS_EVENT, handleDetailMaskRefresh);
+  window.removeEventListener(URL_MASK_EVENT, handleDetailMaskRefresh);
+});
 
 async function resolveAndLoad() {
   const seq = ++resolveSeq;

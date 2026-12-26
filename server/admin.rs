@@ -698,10 +698,18 @@ pub async fn stats(
     if let Some(r) = require_auth(&headers, &state) {
         return r;
     }
+    let masked = crate::star_gate::subscription_urls_masked(&state, &headers);
     let db = state.db.clone();
     let hours = q.hours.unwrap_or(24);
     match tokio::task::spawn_blocking(move || db.get_stats(hours)).await {
-        Ok(Ok(data)) => Json(data).into_response(),
+        Ok(Ok(mut data)) => {
+            if masked {
+                for item in &mut data.top_sub_ids {
+                    item.value = crate::secure_store::mask_sub_id(&item.value);
+                }
+            }
+            Json(data).into_response()
+        }
         Ok(Err(e)) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
         Err(_) => err_response(StatusCode::INTERNAL_SERVER_ERROR, "统计查询失败"),
     }
@@ -817,6 +825,20 @@ fn mask_log_subscription_urls(log: &mut crate::models::RequestLogRecord) {
         .iter()
         .map(|url| crate::secure_store::mask_url(url))
         .collect();
+    log.sub_ids = log
+        .sub_ids
+        .iter()
+        .map(|id| crate::secure_store::mask_sub_id(id))
+        .collect();
+    if let Some(value) = log.matched_rule_value.as_deref() {
+        log.matched_rule_value = match log.matched_rule_type {
+            Some(crate::models::BlacklistType::Url) => Some(crate::secure_store::mask_url(value)),
+            Some(crate::models::BlacklistType::SubId) => {
+                Some(crate::secure_store::mask_sub_id(value))
+            }
+            _ => log.matched_rule_value.clone(),
+        };
+    }
     log.resolved_url = log
         .resolved_url
         .as_deref()
@@ -828,12 +850,20 @@ fn mask_short_link_target(link: &mut crate::models::ShortLinkRecord) {
 }
 
 fn mask_blacklist_entry(entry: &mut crate::models::BlacklistEntry) {
-    if entry.rule_type == crate::models::BlacklistType::Url {
-        entry.pattern = crate::secure_store::mask_url(&entry.pattern);
+    match entry.rule_type {
+        crate::models::BlacklistType::Url => {
+            entry.pattern = crate::secure_store::mask_url(&entry.pattern);
+        }
+        crate::models::BlacklistType::SubId => {
+            entry.pattern = crate::secure_store::mask_sub_id(&entry.pattern);
+        }
+        _ => {}
     }
 }
 
 fn mask_subscription_insight(item: &mut crate::models::SubscriptionInsight) {
+    item.key = crate::secure_store::mask_subscription_key(&item.key);
+    item.sub_id = crate::secure_store::mask_sub_id(&item.sub_id);
     item.sub_urls = item
         .sub_urls
         .iter()
@@ -1239,11 +1269,13 @@ pub async fn update_blacklist(
         Ok(None) => return err_response(StatusCode::NOT_FOUND, "规则不存在"),
         Err(e) => return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     };
-    if current.rule_type == crate::models::BlacklistType::Url
-        && let Some(pat) = patch.pattern.as_deref()
+    if matches!(
+        current.rule_type,
+        crate::models::BlacklistType::Url | crate::models::BlacklistType::SubId
+    ) && let Some(pat) = patch.pattern.as_deref()
     {
         let trimmed = pat.trim();
-        // 脱敏态提交空串或打码占位值时，保留原 URL 黑名单规则不覆写。
+        // 脱敏态提交空串或打码占位值时，保留原 URL / 订阅 ID 黑名单规则不覆写。
         if trimmed.is_empty()
             || crate::secure_store::is_masked_url(trimmed)
             || trimmed == crate::secure_store::HIDDEN_URL

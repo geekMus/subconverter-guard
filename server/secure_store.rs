@@ -28,6 +28,25 @@ pub const HIDDEN_URL: &str = "https://hidden.invalid/star-required";
 /// 打码占位符：用于保留域名并隐藏敏感路径段或参数值。
 pub const MASK_BULLET: &str = "•••";
 
+/// 打码订阅 ID（如 `f400c54473c8beec7f01289f70307269` -> `f4•••69`）。
+pub fn mask_sub_id(raw: &str) -> String {
+    mask_secret_value(raw)
+}
+
+/// 打码订阅统计聚合键（`id:<sub_id>` 或 `addr:<url_or_domain>`）。
+pub fn mask_subscription_key(raw: &str) -> String {
+    if let Some(rest) = raw.strip_prefix("id:") {
+        return format!("id:{}", mask_sub_id(rest));
+    }
+    if let Some(rest) = raw.strip_prefix("addr:") {
+        if rest.starts_with("http://") || rest.starts_with("https://") || rest.starts_with('/') {
+            return format!("addr:{}", mask_url(rest));
+        }
+        return raw.to_string();
+    }
+    raw.to_string()
+}
+
 /// 判断字符串是否已经过结构化打码（避免编辑/提交时把打码值覆盖回数据库）。
 pub fn is_masked_url(value: &str) -> bool {
     value.contains(MASK_BULLET)
@@ -594,5 +613,22 @@ mod tests {
         assert!(with_auth.starts_with("https://•••@panel.example.com/sub?token=•••#•••"));
         assert!(!with_auth.contains("pass"));
         assert!(!with_auth.contains("myfrag"));
+
+        // 订阅 ID 与统计聚合键打码。
+        assert_eq!(mask_sub_id("f400c54473c8beec7f01289f70307269"), "f4•••69");
+        assert_eq!(mask_sub_id("user_token_99"), "us•••99");
+        assert_eq!(mask_sub_id(""), "");
+        assert_eq!(
+            mask_subscription_key("id:f400c54473c8beec7f01289f70307269"),
+            "id:f4•••69"
+        );
+        assert!(
+            mask_subscription_key("addr:https://panel.example.com/sub?token=secret1234")
+                .contains("token=se•••34")
+        );
+        assert_eq!(
+            mask_subscription_key("addr:panel.example.com"),
+            "addr:panel.example.com"
+        );
     }
 }

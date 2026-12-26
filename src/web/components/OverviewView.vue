@@ -1,9 +1,16 @@
 <script setup lang="ts">
 import { localeTag, t } from "@shared/i18n";
 import type { BackendListResponse, BackendView, DashboardStats } from "@shared/types";
-import { Activity, Gauge, Globe, RefreshCw, Server, ShieldBan, Users } from "lucide-vue-next";
-import { computed, watch } from "vue";
+import { Activity, Gauge, Globe, Lock, RefreshCw, Server, ShieldBan, Users } from "lucide-vue-next";
+import { computed, onBeforeUnmount, onMounted, watch } from "vue";
+import { api } from "../api";
 import { branding } from "../branding";
+import {
+  isMaskedUrl,
+  STAR_STATUS_EVENT,
+  URL_MASK_EVENT,
+  useStarStatus,
+} from "../composables/useStarStatus";
 import { formatLatencyMs, formatTimeWindow, routingStrategyLabel } from "../format";
 import { ensureIpGeo, ipGeoText } from "../ipGeo";
 import TimelineChart from "./TimelineChart.vue";
@@ -26,6 +33,42 @@ const emit = defineEmits<{
   manageBackends: [];
   manageConverters: [];
 }>();
+
+const { isStarVerified, requestOpenStarVerify } = useStarStatus();
+
+function handleMaskRefresh() {
+  emit("refresh");
+}
+
+function unlockFromOverview() {
+  requestOpenStarVerify(() => {
+    void api
+      .setSubscriptionUrlMask(false)
+      .then(() => {
+        emit("notify", t("已关闭订阅地址脱敏，现在可查看完整地址"), "ok");
+        emit("refresh");
+      })
+      .catch(() => {});
+  });
+}
+
+function handleRankClick(group: { key: string; filter: (value: string) => { ip?: string; domain?: string; subId?: string; target?: string } }, value: string) {
+  if (group.key === "subids" && isMaskedUrl(value)) {
+    emit("jumpToLogs", {});
+    return;
+  }
+  emit("jumpToLogs", group.filter(value));
+}
+
+onMounted(() => {
+  window.addEventListener(STAR_STATUS_EVENT, handleMaskRefresh);
+  window.addEventListener(URL_MASK_EVENT, handleMaskRefresh);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener(STAR_STATUS_EVENT, handleMaskRefresh);
+  window.removeEventListener(URL_MASK_EVENT, handleMaskRefresh);
+});
 
 watch(
   () => (props.stats?.topIps ?? []).map((item) => item.value).join(","),
@@ -345,8 +388,8 @@ const rankingGroups = computed(() => {
             <el-button
               text
               class="st-rank-main"
-              :title="t('查看 {value} 的请求日志', { value: item.value })"
-              @click="emit('jumpToLogs', group.filter(item.value))"
+              :title="group.key === 'subids' && isMaskedUrl(item.value) ? t('订阅 ID 已脱敏，验证 Star 后可按 ID 筛选') : t('查看 {value} 的请求日志', { value: item.value })"
+              @click="handleRankClick(group, item.value)"
             >
               <span class="st-rank-index mono">{{ String(idx + 1).padStart(2, "0") }}</span>
               <span class="min-w-0 flex-1">
@@ -362,6 +405,7 @@ const rankingGroups = computed(() => {
               <span class="mono st-rank-num">{{ item.count }}</span>
             </el-button>
             <UiButton
+              v-if="!(group.key === 'subids' && isMaskedUrl(item.value))"
               variant="danger-quiet"
               size="sm"
               class="!h-7 !px-2 shrink-0"
@@ -371,6 +415,18 @@ const rankingGroups = computed(() => {
             >
               <ShieldBan class="h-3.5 w-3.5" />
               <span>{{ t("拉黑") }}</span>
+            </UiButton>
+            <UiButton
+              v-else-if="!isStarVerified"
+              variant="quiet"
+              size="sm"
+              class="!h-7 !px-2 shrink-0"
+              :title="t('验证 Star 解锁')"
+              :aria-label="t('验证 Star 解锁')"
+              @click="unlockFromOverview"
+            >
+              <Lock class="h-3.5 w-3.5" />
+              <span>{{ t("解锁") }}</span>
             </UiButton>
           </div>
         </div>

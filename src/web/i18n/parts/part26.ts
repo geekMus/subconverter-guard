@@ -210,4 +210,12 @@ export const part26: Record<string, string> = {
     "Verify Star to view full URL",
   "操作失败":
     "Action failed",
+  "订阅 ID 已脱敏，验证 Star 后可按 ID 筛选":
+    "Subscription ID is masked; verify Star to filter by full ID",
+  "解锁":
+    "Unlock",
+  "订阅地址与 ID 强制脱敏":
+    "Mandatory masking for subscription URLs & IDs",
+  "默认强制对订阅统计、概览排行、日志、短链、聚合源与黑名单中的订阅地址和订阅 ID 打码（保留域名）；关闭脱敏须先完成 GitHub Star 验证。":
+    "Subscription URLs and IDs across stats, overview rankings, logs, short links, aggregation sources and blacklist rules are masked by default (domains preserved). Disabling requires GitHub Star verification.",
 };

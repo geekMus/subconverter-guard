@@ -56,6 +56,9 @@ const urlDialogItem = ref<SubscriptionInsight | null>(null);
 const urlDialogOpen = ref(false);
 
 function displayTitle(item: SubscriptionInsight): string {
+  if (item.subId && isMaskedUrl(item.subId) && item.domains[0]) {
+    return `${item.domains[0]} · ${item.subId}`;
+  }
   return item.subId || item.subUrls[0] || item.domains[0] || t("未知订阅");
 }
 
@@ -336,8 +339,8 @@ function onUrlDialogClosed() {
 }
 
 function banPayloadFor(item: SubscriptionInsight): { type: BlacklistType; pattern: string } | null {
-  if (item.subId) return { type: "sub_id", pattern: item.subId };
-  if (item.subUrls[0]) return { type: "url", pattern: item.subUrls[0] };
+  if (item.subId && !isMaskedUrl(item.subId)) return { type: "sub_id", pattern: item.subId };
+  if (item.subUrls[0] && !isMaskedUrl(item.subUrls[0])) return { type: "url", pattern: item.subUrls[0] };
   if (item.domains[0]) return { type: "domain", pattern: item.domains[0] };
   return null;
 }
@@ -456,8 +459,8 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <div v-if="subscriptionUrlsMasked" class="st-card flex flex-wrap items-center justify-between gap-2.5 px-4 py-2.5">
-      <div class="flex min-w-0 items-center gap-2 text-xs text-ink-2">
+    <div v-if="subscriptionUrlsMasked" class="st-card st-mask-banner">
+      <div class="st-mask-banner__main">
         <Lock class="h-3.5 w-3.5 shrink-0 text-warn" />
         <span>
           {{
@@ -467,7 +470,7 @@ onBeforeUnmount(() => {
           }}
         </span>
       </div>
-      <UiButton v-if="!isStarVerified" variant="primary" size="sm" @click="unlockFromSubscriptions">
+      <UiButton v-if="!isStarVerified" variant="primary" size="sm" class="st-mask-banner__btn" @click="unlockFromSubscriptions">
         {{ t("验证 Star 解锁") }}
       </UiButton>
     </div>
@@ -749,3 +752,48 @@ onBeforeUnmount(() => {
     </template>
   </div>
 </template>
+
+<style scoped>
+.st-mask-banner {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 10px 14px;
+}
+
+.st-mask-banner__main {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--st-ink-2);
+}
+
+.st-mask-banner__main svg {
+  margin-top: 2px;
+}
+
+.st-mask-banner__btn {
+  flex: none;
+}
+
+@media (max-width: 639px) {
+  .st-mask-banner {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+
+  .st-mask-banner__btn {
+    width: 100%;
+    min-height: 36px;
+    justify-content: center;
+  }
+}
+</style>

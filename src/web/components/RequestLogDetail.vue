@@ -15,6 +15,7 @@ import {
   Hash,
   Layers,
   Link2,
+  Lock,
   Server,
   Settings2,
   ShieldBan,
@@ -22,6 +23,7 @@ import {
 } from "lucide-vue-next";
 import { copyToClipboard } from "../clipboard";
 import { useCopyFeedback } from "../composables/useCopyFeedback";
+import { isMaskedUrl, useStarStatus } from "../composables/useStarStatus";
 import {
   ACTION_META,
   BLACKLIST_TYPE_META,
@@ -42,6 +44,11 @@ const emit = defineEmits<{
 }>();
 
 const { isCopied, markCopied } = useCopyFeedback();
+const { isStarVerified, requestOpenStarVerify } = useStarStatus();
+
+function unlockMasked() {
+  requestOpenStarVerify();
+}
 
 function subIdCopyKey(id: string): string {
   return `sub-id:${id}`;
@@ -293,6 +300,7 @@ async function copyText(text: string, label = "", key = "") {
               {{ isCopied(subIdCopyKey(id)) ? t("已复制") : t("复制") }}
             </button>
             <button
+              v-if="!isMaskedUrl(id)"
               type="button"
               class="log-text-btn log-text-btn--danger"
               :title="t('将该订阅 ID 加入黑名单')"
@@ -301,6 +309,17 @@ async function copyText(text: string, label = "", key = "") {
             >
               <ShieldBan class="h-3.5 w-3.5" />
               <span>{{ t("拉黑") }}</span>
+            </button>
+            <button
+              v-else-if="!isStarVerified"
+              type="button"
+              class="log-text-btn"
+              :title="t('验证 Star 解锁')"
+              :aria-label="t('验证 Star 解锁')"
+              @click="unlockMasked"
+            >
+              <Lock class="h-3.5 w-3.5" />
+              <span>{{ t("解锁") }}</span>
             </button>
           </div>
         </div>
@@ -333,6 +352,7 @@ async function copyText(text: string, label = "", key = "") {
               {{ isCopied(subUrlCopyKey(u)) ? t("已复制") : t("复制") }}
             </button>
             <button
+              v-if="!isMaskedUrl(u)"
               type="button"
               class="log-text-btn log-text-btn--danger"
               :title="t('将该订阅链接加入黑名单')"
@@ -340,6 +360,16 @@ async function copyText(text: string, label = "", key = "") {
             >
               <ShieldBan class="h-3.5 w-3.5" />
               {{ t("加入黑名单") }}
+            </button>
+            <button
+              v-else-if="!isStarVerified"
+              type="button"
+              class="log-text-btn"
+              :title="t('验证 Star 解锁')"
+              @click="unlockMasked"
+            >
+              <Lock class="h-3.5 w-3.5" />
+              {{ t("解锁") }}
             </button>
           </div>
         </div>
