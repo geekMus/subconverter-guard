@@ -38,7 +38,25 @@ Subgate sits between clients and `subconverter` as a single-process, dual-port R
 
 ## Screenshots
 
-<!-- Screenshots TBD -->
+### Desktop
+
+| | |
+| --- | --- |
+| <img src="docs/screenshots/zh/desktop/portal-light.png" width="520" alt="Portal · light"><br>Portal · light | <img src="docs/screenshots/zh/desktop/portal-dark.png" width="520" alt="Portal · dark"><br>Portal · dark |
+| <img src="docs/screenshots/zh/desktop/overview.png" width="520" alt="Overview"><br>Overview | <img src="docs/screenshots/zh/desktop/logs.png" width="520" alt="Request logs"><br>Request logs |
+| <img src="docs/screenshots/zh/desktop/subscriptions.png" width="520" alt="Subscriptions"><br>Subscriptions | <img src="docs/screenshots/zh/desktop/aggregates.png" width="520" alt="Aggregation"><br>Aggregation |
+| <img src="docs/screenshots/zh/desktop/backends.png" width="520" alt="Backends"><br>Backends | <img src="docs/screenshots/zh/desktop/converters.png" width="520" alt="Converters"><br>Converters |
+| <img src="docs/screenshots/zh/desktop/rules.png" width="520" alt="Rules"><br>Rules | <img src="docs/screenshots/zh/desktop/nodemask.png" width="520" alt="Node masking"><br>Node masking |
+| <img src="docs/screenshots/zh/desktop/settings.png" width="520" alt="Protection & logs"><br>Protection & logs | <img src="docs/screenshots/zh/desktop/blacklist.png" width="520" alt="Blacklist"><br>Blacklist |
+| <img src="docs/screenshots/zh/desktop/public-page-light.png" width="520" alt="Public config · light"><br>Public config · light | <img src="docs/screenshots/zh/desktop/public-page-dark.png" width="520" alt="Public config · dark"><br>Public config · dark |
+| <img src="docs/screenshots/zh/desktop/system.png" width="520" alt="System & security"><br>System & security | <img src="docs/screenshots/zh/desktop/login.png" width="520" alt="Login"><br>Login |
+
+### Mobile
+
+| <img src="docs/screenshots/zh/mobile/portal-light.png" width="150" alt="Portal · light"><br>Portal · light | <img src="docs/screenshots/zh/mobile/portal-dark.png" width="150" alt="Portal · dark"><br>Portal · dark | <img src="docs/screenshots/zh/mobile/overview.png" width="150" alt="Overview"><br>Overview | <img src="docs/screenshots/zh/mobile/logs.png" width="150" alt="Request logs"><br>Request logs |
+| --- | --- | --- | --- |
+| <img src="docs/screenshots/zh/mobile/aggregates.png" width="150" alt="Aggregation"><br>Aggregation | <img src="docs/screenshots/zh/mobile/rules.png" width="150" alt="Rules"><br>Rules | <img src="docs/screenshots/zh/mobile/backends.png" width="150" alt="Backends"><br>Backends | <img src="docs/screenshots/zh/mobile/login.png" width="150" alt="Login"><br>Login |
+
 
 ## Quick Start
 

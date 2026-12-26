@@ -38,7 +38,25 @@ Subgate 位于客户端与 `subconverter` 之间，单进程双端口运行：�
 
 ## 界面预览
 
-<!-- 待补充截图 -->
+### 桌面端
+
+| | |
+| --- | --- |
+| <img src="docs/screenshots/zh/desktop/portal-light.png" width="520" alt="公开页 · 亮色"><br>公开页 · 亮色 | <img src="docs/screenshots/zh/desktop/portal-dark.png" width="520" alt="公开页 · 暗色"><br>公开页 · 暗色 |
+| <img src="docs/screenshots/zh/desktop/overview.png" width="520" alt="运行概览"><br>运行概览 | <img src="docs/screenshots/zh/desktop/logs.png" width="520" alt="请求日志"><br>请求日志 |
+| <img src="docs/screenshots/zh/desktop/subscriptions.png" width="520" alt="订阅统计"><br>订阅统计 | <img src="docs/screenshots/zh/desktop/aggregates.png" width="520" alt="聚合分组"><br>聚合分组 |
+| <img src="docs/screenshots/zh/desktop/backends.png" width="520" alt="后端池"><br>后端池 | <img src="docs/screenshots/zh/desktop/converters.png" width="520" alt="托管转换器"><br>托管转换器 |
+| <img src="docs/screenshots/zh/desktop/rules.png" width="520" alt="规则管理"><br>规则管理 | <img src="docs/screenshots/zh/desktop/nodemask.png" width="520" alt="节点脱敏"><br>节点脱敏 |
+| <img src="docs/screenshots/zh/desktop/settings.png" width="520" alt="防护与日志"><br>防护与日志 | <img src="docs/screenshots/zh/desktop/blacklist.png" width="520" alt="黑名单"><br>黑名单 |
+| <img src="docs/screenshots/zh/desktop/public-page-light.png" width="520" alt="公开服务配置 · 亮色"><br>公开服务配置 · 亮色 | <img src="docs/screenshots/zh/desktop/public-page-dark.png" width="520" alt="公开服务配置 · 暗色"><br>公开服务配置 · 暗色 |
+| <img src="docs/screenshots/zh/desktop/system.png" width="520" alt="系统与安全维护"><br>系统与安全维护 | <img src="docs/screenshots/zh/desktop/login.png" width="520" alt="登录"><br>登录 |
+
+### 移动端
+
+| <img src="docs/screenshots/zh/mobile/portal-light.png" width="150" alt="公开页 · 亮色"><br>公开页 · 亮色 | <img src="docs/screenshots/zh/mobile/portal-dark.png" width="150" alt="公开页 · 暗色"><br>公开页 · 暗色 | <img src="docs/screenshots/zh/mobile/overview.png" width="150" alt="运行概览"><br>运行概览 | <img src="docs/screenshots/zh/mobile/logs.png" width="150" alt="请求日志"><br>请求日志 |
+| --- | --- | --- | --- |
+| <img src="docs/screenshots/zh/mobile/aggregates.png" width="150" alt="聚合分组"><br>聚合分组 | <img src="docs/screenshots/zh/mobile/rules.png" width="150" alt="规则管理"><br>规则管理 | <img src="docs/screenshots/zh/mobile/backends.png" width="150" alt="后端池"><br>后端池 | <img src="docs/screenshots/zh/mobile/login.png" width="150" alt="登录"><br>登录 |
+
 
 ## 快速开始
 
