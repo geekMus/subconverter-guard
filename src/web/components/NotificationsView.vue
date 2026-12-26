@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from "@shared/i18n";
-import { Bell, RefreshCw, Save, Settings2, ShieldAlert } from "lucide-vue-next";
-import { onMounted } from "vue";
+import { Bell, Eye, EyeOff, RefreshCw, Save, Settings2, ShieldAlert } from "lucide-vue-next";
+import { computed, onMounted, ref } from "vue";
 import { alertEventGroups } from "../alertEvents";
 import {
   ALERT_COOLDOWN_MAX,
@@ -32,6 +32,19 @@ const {
   save,
   sendTest,
 } = useAlertSettings((msg, tone) => emit("notify", msg, tone));
+
+const webhookRevealed = ref(false);
+
+const maskedWebhookUrl = computed(() => {
+  const raw = (settings.value?.webhookUrl ?? "").trim();
+  if (!raw) return "";
+  try {
+    const parsed = new URL(raw);
+    return `${parsed.origin}/•••`;
+  } catch {
+    return "•••";
+  }
+});
 
 onMounted(() => {
   void load();
@@ -75,8 +88,20 @@ onMounted(() => {
             >
               <div class="min-w-0">
                 <dt class="st-label">{{ t("Webhook 地址") }}</dt>
-                <dd class="mono m-0 break-all text-[12px] leading-relaxed text-ink">
-                  {{ settings?.webhookUrl }}
+                <dd class="m-0 flex flex-wrap items-center gap-2 text-[12px] leading-relaxed text-ink">
+                  <span class="mono break-all">
+                    {{ webhookRevealed ? settings?.webhookUrl : maskedWebhookUrl }}
+                  </span>
+                  <UiButton
+                    variant="ghost"
+                    size="sm"
+                    :title="webhookRevealed ? t('隐藏') : t('显示')"
+                    :aria-label="webhookRevealed ? t('隐藏 Webhook 地址') : t('显示 Webhook 地址')"
+                    @click="webhookRevealed = !webhookRevealed"
+                  >
+                    <EyeOff v-if="webhookRevealed" class="h-3.5 w-3.5" />
+                    <Eye v-else class="h-3.5 w-3.5" />
+                  </UiButton>
                 </dd>
               </div>
               <div>

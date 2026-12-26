@@ -283,6 +283,13 @@ pub fn normalize_admin_short_link_target(raw: &str) -> Result<String, String> {
         let mut clean_pairs = Vec::new();
         for (key, value) in url::form_urlencoded::parse(query.as_bytes()) {
             let lower = key.to_ascii_lowercase();
+            if lower == "config" {
+                let sanitized = crate::aggregation::sanitize_rule_config_url(Some(&value))?;
+                if !sanitized.is_empty() {
+                    clean_pairs.push((lower, sanitized));
+                }
+                continue;
+            }
             if lower != "target" && lower != "format" {
                 return Err(format!("转换链接包含不支持的参数：{key}"));
             }
@@ -566,6 +573,7 @@ fn authority_from_host_header(raw: &str) -> Option<String> {
 pub fn own_gateway_authorities(
     headers: &axum::http::HeaderMap,
     settings: &crate::models::RuntimeSettings,
+    peer_trusted_proxy: bool,
     bind_host: Option<&str>,
     bind_port: Option<u16>,
 ) -> Vec<String> {
@@ -580,7 +588,7 @@ pub fn own_gateway_authorities(
     if let Some(host) = headers.get("host").and_then(|v| v.to_str().ok()) {
         push(authority_from_host_header(host));
     }
-    if settings.trust_proxy
+    if peer_trusted_proxy
         && let Some(forwarded) = headers.get("x-forwarded-host").and_then(|v| v.to_str().ok())
     {
         push(authority_from_host_header(forwarded));
@@ -850,6 +858,7 @@ pub fn find_source_cycle_request(
     query_raw: &str,
     headers: &axum::http::HeaderMap,
     settings: &crate::models::RuntimeSettings,
+    peer_trusted_proxy: bool,
     bind_host: Option<&str>,
     bind_port: Option<u16>,
     db: &GuardDatabase,
@@ -857,7 +866,7 @@ pub fn find_source_cycle_request(
     find_source_cycle_with(
         request_path,
         query_raw,
-        || own_gateway_authorities(headers, settings, bind_host, bind_port),
+        || own_gateway_authorities(headers, settings, peer_trusted_proxy, bind_host, bind_port),
         |code| active_short_link_target(db, code),
     )
 }
@@ -968,8 +977,13 @@ mod tests {
         let mut headers = axum::http::HeaderMap::new();
         headers.insert("host", axum::http::HeaderValue::from_static("Sub.Example.com"));
         let settings = crate::models::RuntimeSettings::default();
-        let authorities =
-            own_gateway_authorities(&headers, &settings, Some("0.0.0.0"), Some(27100));
+        let authorities = own_gateway_authorities(
+            &headers,
+            &settings,
+            settings.trust_proxy,
+            Some("0.0.0.0"),
+            Some(27100),
+        );
         assert!(authorities.contains(&"sub.example.com".to_string()));
         assert!(authorities.contains(&"127.0.0.1:27100".to_string()));
     }

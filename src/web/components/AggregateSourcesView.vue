@@ -78,6 +78,7 @@ const form = reactive({
   note: "",
   refreshInterval: "",
   enabled: true,
+  pauseRefresh: false,
 });
 const formError = ref("");
 const saving = ref(false);
@@ -270,9 +271,17 @@ function openNodes(item: AggSourceView) {
 function openCreate() {
   editing.value = null;
   editingUrlMasked.value = false;
-  Object.assign(form, { name: "", url: "", userAgent: "", note: "", refreshInterval: "", enabled: true });
+  Object.assign(form, { name: "", url: "", userAgent: "", note: "", refreshInterval: "", enabled: true, pauseRefresh: false });
   formError.value = "";
   formOpen.value = true;
+}
+
+function sourceHostText(item: AggSourceView): string {
+  if (item.host) return item.host;
+  if (!item.url || item.url === HIDDEN_URL || isMaskedUrl(item.url)) {
+    return t("已隐藏（需完成 Star 验证）");
+  }
+  return t("未知域名");
 }
 
 function openEdit(item: AggSourceView) {
@@ -284,6 +293,7 @@ function openEdit(item: AggSourceView) {
     url: masked ? "" : item.url,
     userAgent: item.userAgent,
     note: item.note,
+    pauseRefresh: item.pauseRefresh,
     refreshInterval: item.refreshIntervalMinutes > 0 ? String(item.refreshIntervalMinutes) : "",
     enabled: item.enabled,
   });
@@ -361,6 +371,7 @@ async function submitForm() {
     userAgent: form.userAgent.trim(),
     note: form.note.trim(),
     enabled: form.enabled,
+    pauseRefresh: form.pauseRefresh,
     refreshIntervalMinutes: interval.minutes,
     skipFetch: true,
   };
@@ -379,7 +390,7 @@ async function submitForm() {
         : t("订阅源「{name}」已添加，正在后台抓取", { name: saved.name }),
       "ok",
     );
-    if (shouldTriggerFetch && saved.enabled) {
+    if (shouldTriggerFetch && saved.enabled && !saved.pauseRefresh) {
       void refreshOne(saved, false);
     }
   } catch (err) {
@@ -561,6 +572,10 @@ function trafficPercent(item: AggSourceView): number | null {
 
 async function refreshOne(item: AggSourceView, quiet = false): Promise<boolean> {
   if (refreshingIds.has(item.id)) return false;
+  if (item.pauseRefresh) {
+    if (!quiet) emit("notify", t("该订阅源已暂停更新"));
+    return false;
+  }
   refreshingIds.add(item.id);
   try {
     const res = await api.refreshAggSource(item.id);
@@ -631,7 +646,7 @@ async function refreshSourcesBatch(targets: AggSourceView[]) {
 }
 
 function refreshAll() {
-  const targets = items.value.filter((item) => item.enabled);
+  const targets = items.value.filter((item) => item.enabled && !item.pauseRefresh);
   if (targets.length === 0) return;
   void refreshSourcesBatch(targets);
 }
@@ -836,15 +851,23 @@ onBeforeUnmount(() => {
                     <h3 class="truncate font-display text-[0.98rem] font-semibold text-ink">{{ item.name }}</h3>
                     <span v-if="item.format" class="st-agg-fmt">{{ item.format }}</span>
                   </div>
-                  <p class="mono truncate text-[11px] text-ink-3" :title="item.host">{{ item.host || t("未知域名") }}</p>
+                  <p class="mono truncate text-[11px] text-ink-3" :title="item.host">{{ sourceHostText(item) }}</p>
                 </div>
               </div>
-              <UiSwitch
-                :model-value="item.enabled"
-                :disabled="togglingIds.has(item.id)"
-                :label="item.enabled ? t('停用订阅源') : t('启用订阅源')"
-                @update:model-value="(val) => toggleEnabled(item, Boolean(val))"
-              />
+              <div class="flex flex-col items-end gap-1">
+                <UiSwitch
+                  :model-value="item.enabled"
+                  :disabled="togglingIds.has(item.id)"
+                  :label="item.enabled ? t('停用订阅源') : t('启用订阅源')"
+                  @update:model-value="(val) => toggleEnabled(item, Boolean(val))"
+                />
+                <span
+                  class="text-[10.5px] font-medium leading-none"
+                  :class="item.enabled ? 'text-ok' : 'text-ink-3'"
+                >
+                  {{ item.enabled ? t("已启用") : t("已停用") }}
+                </span>
+              </div>
             </div>
 
             <!-- Hero metric row: clickable node count + semantic status/expiry badge -->
@@ -860,13 +883,22 @@ onBeforeUnmount(() => {
                 <span class="text-[11.5px] font-medium text-ink-2">{{ t("节点") }}</span>
                 <ChevronRight class="h-3.5 w-3.5 text-ink-3" />
               </button>
-              <el-tag
-                class="st-pill st-pill--dot shrink-0"
-                :class="rightBadge(item).className"
-                :title="rightBadge(item).title"
-              >
-                {{ rightBadge(item).label }}
-              </el-tag>
+              <div class="flex shrink-0 items-center gap-1">
+                <el-tag
+                  v-if="item.pauseRefresh"
+                  class="st-pill st-pill--compact st-pill--warn"
+                  :title="t('暂停更新中，自动刷新与手动刷新都会跳过')"
+                >
+                  {{ t("暂停更新") }}
+                </el-tag>
+                <el-tag
+                  class="st-pill st-pill--dot"
+                  :class="rightBadge(item).className"
+                  :title="rightBadge(item).title"
+                >
+                  {{ rightBadge(item).label }}
+                </el-tag>
+              </div>
             </div>
 
             <!-- Traffic bar -->
@@ -910,7 +942,8 @@ onBeforeUnmount(() => {
             <UiButton
               variant="quiet"
               size="sm"
-              :disabled="refreshingIds.has(item.id)"
+              :disabled="refreshingIds.has(item.id) || item.pauseRefresh"
+              :title="item.pauseRefresh ? t('该订阅源已暂停更新') : undefined"
               @click="refreshOne(item)"
             >
               <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': refreshingIds.has(item.id) }" />
@@ -1017,10 +1050,10 @@ onBeforeUnmount(() => {
         </div>
         <div class="flex items-center justify-between gap-4 rounded-field border border-line bg-soft px-3 py-2.5">
           <div>
-            <p class="text-xs font-medium text-ink">{{ t("启用订阅源") }}</p>
-            <p class="st-hint !mb-0 !mt-0.5">{{ t("停用后不参与自动刷新与聚合输出。") }}</p>
+            <p class="text-xs font-medium text-ink">{{ t("暂停更新") }}</p>
+            <p class="st-hint !mb-0 !mt-0.5">{{ t("暂停后自动刷新与手动刷新都会跳过，仍参与聚合输出。") }}</p>
           </div>
-          <UiSwitch v-model="form.enabled" :label="t('启用订阅源')" />
+          <UiSwitch v-model="form.pauseRefresh" :label="t('暂停更新')" />
         </div>
       </form>
       <template #footer>

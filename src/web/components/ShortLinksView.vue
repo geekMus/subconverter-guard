@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { t } from "@shared/i18n";
+import { ruleAwareDisplayUrl } from "@shared/remoteConfig";
 import type { RuntimeSettings, ShortLinkRecord, ShortLinkUpdateInput } from "@shared/types";
 import {
   Check,
@@ -238,6 +239,10 @@ function shortUrlOf(link: ShortLinkRecord): string {
 
 function targetUrlOf(link: ShortLinkRecord): string {
   return `${publicBase.value}${link.targetPath}`;
+}
+
+function targetDisplayUrlOf(link: ShortLinkRecord): string {
+  return ruleAwareDisplayUrl(targetUrlOf(link));
 }
 
 async function copyValue(text: string, label: string, key: string) {
@@ -696,8 +701,8 @@ onBeforeUnmount(() => {
             </div>
           </template>
           <template #cell-target="{ row }">
-            <div class="mono truncate text-[12px] text-ink" :title="targetUrlOf(row)">
-              {{ targetUrlOf(row) }}
+            <div class="mono truncate text-[12px] text-ink" :title="targetDisplayUrlOf(row)">
+              {{ targetDisplayUrlOf(row) }}
             </div>
             <div class="mt-1 text-[12px] text-ink-3">
               {{ t("{count} 天有效期", { count: row.ttlDays }) }}
@@ -761,7 +766,7 @@ onBeforeUnmount(() => {
               <template #subtitle>
                 {{ row.note || t("未填写备注") }}
               </template>
-              <span class="st-mcard-url" :title="targetUrlOf(row)">{{ targetUrlOf(row) }}</span>
+              <span class="st-mcard-url" :title="targetDisplayUrlOf(row)">{{ targetDisplayUrlOf(row) }}</span>
               <div class="st-mcard-facts">
                 <span class="st-mcard-facts__item">
                   {{ t("到期") }} <span class="mono">{{ formatFullTime(row.expiresAt) }}</span>
@@ -920,7 +925,7 @@ onBeforeUnmount(() => {
           <section class="space-y-2.5">
             <p class="st-rule-title">{{ t("对应完整转换链接") }}</p>
             <div class="flex items-start gap-2 rounded-field border border-line bg-soft px-3 py-2">
-              <code class="mono min-w-0 flex-1 break-all text-[12px] leading-relaxed text-ink">{{ targetUrlOf(selected) }}</code>
+              <code class="mono min-w-0 flex-1 break-all text-[12px] leading-relaxed text-ink">{{ targetDisplayUrlOf(selected) }}</code>
               <UiButton
                 v-if="publicBase && !isMaskedUrl(selected.targetPath)"
                 variant="ghost"

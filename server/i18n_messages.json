@@ -3686,5 +3686,73 @@
   {
     "zh": "默认订阅命名仅支持 {brand}、{date} 与 {time} 占位符",
     "en": "Default subscription name only supports {brand}, {date} and {time} placeholders"
+  },
+  {
+    "zh": "该订阅源已暂停更新，请先在编辑中恢复更新",
+    "en": "This source is paused; resume updates in its settings first"
+  },
+  {
+    "zh": "请选择有效的分流规则，或输入 http:// / https:// 规则地址",
+    "en": "Select a valid routing rule or enter an http:// or https:// rule URL"
+  },
+  {
+    "zh": "读取订阅响应失败：{}",
+    "en": "Failed to read subscription response: {}"
+  },
+  {
+    "zh": "镜像仓库地址受限：{}",
+    "en": "Registry address blocked: {}"
+  },
+  {
+    "zh": "Docker 连接地址不能指向云元数据服务",
+    "en": "Docker endpoint must not point to a cloud metadata service"
+  },
+  {
+    "zh": "无法连接 Docker API（{safe_base}）：{}",
+    "en": "Unable to connect to Docker API ({safe_base}): {}"
+  },
+  {
+    "zh": "上游转换服务处理请求失败",
+    "en": "Upstream conversion service failed to process the request"
+  },
+  {
+    "zh": "不支持同时传入多个不同的 config 参数",
+    "en": "Multiple different config parameters are not supported"
+  },
+  {
+    "zh": "规则链接格式无效",
+    "en": "Invalid rule URL format"
+  },
+  {
+    "zh": "规则检验过于频繁，请稍后再试",
+    "en": "Too many rule inspection requests. Please try again later."
+  },
+  {
+    "zh": "未知错误",
+    "en": "Unknown error"
+  },
+  {
+    "zh": "请求失败（详情请查看后台日志）",
+    "en": "Request failed (check admin logs for details)"
+  },
+  {
+    "zh": "后端 {} (#{}) 已恢复正常并重新加入调度",
+    "en": "Backend {} (#{}) recovered and rejoined scheduling"
+  },
+  {
+    "zh": "后端 {} (#{}) 已恢复响应",
+    "en": "Backend {} (#{}) is responding again"
+  },
+  {
+    "zh": "后端 {} (#{}) 连续失败 {} 次，已暂停分配请求 {} 秒：{}",
+    "en": "Backend {} (#{}) failed {} times in a row and is paused for {}s: {}"
+  },
+  {
+    "zh": "后端 {} (#{}) 连接检测恢复正常并重新加入调度",
+    "en": "Backend {} (#{}) probe recovered and rejoined scheduling"
+  },
+  {
+    "zh": "后端 {} (#{}) 连接检测失败：{}",
+    "en": "Backend {} (#{}) probe failed: {}"
   }
 ]

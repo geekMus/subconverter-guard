@@ -526,8 +526,8 @@ pub fn normalize_remote_configs(
             None => None,
         };
         let url = match (builtin_rule, dynamic_rule_id.as_deref()) {
-            (Some(rule), _) => rule.canonical_config_url(),
-            (None, Some(id)) => crate::rule_center::dynamic_rule_canonical_url(id),
+            (Some(rule), _) => rule.route_path(),
+            (None, Some(id)) => crate::rule_center::dynamic_rule_route_path(id),
             _ => item.url.trim().to_string(),
         };
         let url = url.trim();
@@ -566,9 +566,14 @@ pub fn normalize_remote_configs(
                 "规则配置第 {number} 项，规则地址中不能包含空格或控制字符"
             ));
         }
-        let valid_url = url::Url::parse(url).is_ok_and(|parsed| {
-            matches!(parsed.scheme(), "http" | "https") && parsed.host_str().is_some()
-        });
+        let valid_url = url.starts_with(crate::builtin_rules::BUILTIN_RULE_ROUTE_PREFIX)
+            && (builtin_rule.is_some()
+                || dynamic_rule_id.is_some()
+                || crate::builtin_rules::rule_from_route_path(url).is_some()
+                || crate::rule_center::dynamic_rule_id_from_route_path(url).is_some())
+            || url::Url::parse(url).is_ok_and(|parsed| {
+                matches!(parsed.scheme(), "http" | "https") && parsed.host_str().is_some()
+            });
         if !valid_url {
             return Err(format!(
                 "规则配置第 {number} 项，规则地址需为有效的 http(s) 链接"
@@ -1452,7 +1457,7 @@ mod tests {
     fn builtin_remote_config_entries_are_server_managed_and_unique() {
         let rule = crate::builtin_rules::rule_by_id(crate::builtin_rules::SUBGATE_ONLINE_FULL_CF_ID).unwrap();
         let mut item = crate::builtin_rules::builtin_remote_config_item(rule);
-        let canonical = rule.canonical_config_url();
+        let canonical = rule.route_path();
         item.url = "https://evil.example/override.ini".into();
         item.tags = vec![RemoteConfigTag { text: "推荐".into(), color: "#2563eb".into() }];
         let normalized = normalize_remote_configs(vec![item.clone()]).unwrap();

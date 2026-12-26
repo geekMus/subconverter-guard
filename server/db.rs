@@ -75,6 +75,7 @@ pub struct ConfigImportBackend {
     pub drain: bool,
     pub timeout_ms: Option<u64>,
     pub tags: String,
+    pub adapter: String,
 }
 
 pub struct ConfigImportPlan {
@@ -570,19 +571,22 @@ fn migrate_subscription_encryption(
 
     // 日志表可能很大，按批处理避免一次性长时间持锁。
     let mut migrated = 0usize;
+    let mut last_id = 0i64;
     loop {
         let batch: Vec<(i64, String, String, String, String, String)> = {
             let mut stmt = conn.prepare(
                 "SELECT id, request_url, query_raw, config_url, sub_urls_json, COALESCE(resolved_url, '')
                  FROM request_logs
-                 WHERE (request_url != '' AND request_url NOT LIKE 'enc:v1:%')
-                    OR (query_raw != '' AND query_raw NOT LIKE 'enc:v1:%')
-                    OR (config_url != '' AND config_url NOT LIKE 'enc:v1:%')
-                    OR (length(sub_urls_json) > 2 AND sub_urls_json NOT LIKE '%enc:v1:%')
-                    OR (COALESCE(resolved_url, '') != '' AND resolved_url NOT LIKE 'enc:v1:%')
+                 WHERE id > ?1
+                   AND ((request_url != '' AND request_url NOT LIKE 'enc:v1:%')
+                     OR (query_raw != '' AND query_raw NOT LIKE 'enc:v1:%')
+                     OR (config_url != '' AND config_url NOT LIKE 'enc:v1:%')
+                     OR (length(sub_urls_json) > 2 AND sub_urls_json NOT LIKE '%enc:v1:%')
+                     OR (COALESCE(resolved_url, '') != '' AND resolved_url NOT LIKE 'enc:v1:%'))
+                 ORDER BY id ASC
                  LIMIT 500",
             )?;
-            stmt.query_map([], |row| {
+            stmt.query_map([last_id], |row| {
                 Ok((
                     row.get(0)?,
                     row.get(1)?,
@@ -597,8 +601,22 @@ fn migrate_subscription_encryption(
         if batch.is_empty() {
             break;
         }
+        let tx = conn.unchecked_transaction()?;
         for (id, request_url, query_raw, config_url, sub_urls_json, resolved_url) in batch {
-            let sub_urls: Vec<String> = serde_json::from_str(&sub_urls_json).unwrap_or_default();
+            last_id = id;
+            let plain_request_url = store.decrypt(&request_url);
+            let plain_query_raw = store.decrypt(&query_raw);
+            let plain_config_url = store.decrypt(&config_url);
+            let plain_resolved_url = if resolved_url.is_empty() {
+                String::new()
+            } else {
+                store.decrypt(&resolved_url)
+            };
+            let sub_urls: Vec<String> = store
+                .decrypt_list_json(&sub_urls_json)
+                .into_iter()
+                .filter(|u| !u.is_empty())
+                .collect();
             let hashes = serde_json::to_string(
                 &sub_urls
                     .iter()
@@ -606,32 +624,33 @@ fn migrate_subscription_encryption(
                     .collect::<Vec<_>>(),
             )
             .unwrap_or_else(|_| "[]".into());
-            conn.execute(
+            tx.execute(
                 "UPDATE request_logs
                  SET request_url = ?1, query_raw = ?2, config_url = ?3, sub_urls_json = ?4,
                      resolved_url = NULLIF(?5, ''), request_url_hash = ?6, sub_urls_hash_json = ?7
                  WHERE id = ?8",
                 params![
-                    store.encrypt(&request_url),
-                    store.encrypt(&query_raw),
-                    store.encrypt(&config_url),
+                    store.encrypt(&plain_request_url),
+                    store.encrypt(&plain_query_raw),
+                    store.encrypt(&plain_config_url),
                     if sub_urls.is_empty() {
                         "[]".to_string()
                     } else {
                         store.encrypt_list_json(&sub_urls)
                     },
-                    if resolved_url.is_empty() {
+                    if plain_resolved_url.is_empty() {
                         String::new()
                     } else {
-                        store.encrypt(&resolved_url)
+                        store.encrypt(&plain_resolved_url)
                     },
-                    crate::secure_store::match_hash(&request_url),
+                    crate::secure_store::match_hash(&plain_request_url),
                     hashes,
                     id
                 ],
             )?;
             migrated += 1;
         }
+        tx.commit()?;
         if migrated.is_multiple_of(5000) {
             eprintln!("[secure-store] 已加密 {migrated} 条请求日志…");
         }
@@ -914,7 +933,7 @@ fn migrate_default_dynamic_rule(conn: &Connection) -> rusqlite::Result<()> {
             if item.builtin_id.is_some() {
                 item.builtin_id = None;
                 item.dynamic_rule_id = Some(crate::rule_center::DEFAULT_RULE_ID.to_string());
-                item.url = crate::rule_center::dynamic_rule_canonical_url(
+                item.url = crate::rule_center::dynamic_rule_route_path(
                     crate::rule_center::DEFAULT_RULE_ID,
                 );
                 changed = true;
@@ -1240,6 +1259,7 @@ impl GuardDatabase {
             }
             Connection::open(db_path)?
         };
+        let _ = conn.busy_timeout(std::time::Duration::from_secs(5));
         // 订阅地址加密器：密钥与数据库同目录（db.key），内存库使用一次性密钥；密钥损坏或不可读写时直接失败。
         let store = crate::secure_store::SecureStore::load_for_db(db_path).map_err(|msg| {
             rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other(msg)))
@@ -1421,6 +1441,7 @@ impl GuardDatabase {
               user_agent TEXT NOT NULL DEFAULT '',
               note TEXT NOT NULL DEFAULT '',
               enabled INTEGER NOT NULL DEFAULT 1,
+              pause_refresh INTEGER NOT NULL DEFAULT 0,
               sort_order INTEGER NOT NULL DEFAULT 0,
               refresh_interval_minutes INTEGER NOT NULL DEFAULT 0,
               last_fetch_at INTEGER,
@@ -1452,6 +1473,8 @@ impl GuardDatabase {
               region_groups INTEGER NOT NULL DEFAULT 1,
               prefix_source_name INTEGER NOT NULL DEFAULT 0,
               dedup_nodes INTEGER NOT NULL DEFAULT 0,
+              rename_nodes INTEGER NOT NULL DEFAULT 0,
+              keep_node_traits INTEGER NOT NULL DEFAULT 1,
               node_sort TEXT NOT NULL DEFAULT 'default',
               rule_config_url TEXT NOT NULL DEFAULT '',
               last_access_at INTEGER,
@@ -1536,6 +1559,10 @@ impl GuardDatabase {
             "target_hash",
             "TEXT NOT NULL DEFAULT ''",
         )?;
+        conn.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_logs_request_url_hash ON request_logs (request_url_hash);
+             CREATE INDEX IF NOT EXISTS idx_short_links_target_hash ON short_links (target_hash, enabled, expires_at);",
+        )?;
         ensure_column(
             &conn,
             "backends",
@@ -1553,6 +1580,24 @@ impl GuardDatabase {
             "converter_instances",
             "docker_config_json",
             "TEXT NOT NULL DEFAULT '{}'",
+        )?;
+        ensure_column(
+            &conn,
+            "agg_profiles",
+            "rename_nodes",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
+        ensure_column(
+            &conn,
+            "agg_profiles",
+            "keep_node_traits",
+            "INTEGER NOT NULL DEFAULT 1",
+        )?;
+        ensure_column(
+            &conn,
+            "agg_sources",
+            "pause_refresh",
+            "INTEGER NOT NULL DEFAULT 0",
         )?;
         ensure_column(
             &conn,
@@ -3135,7 +3180,7 @@ impl GuardDatabase {
             let incoming_urls: HashSet<&str> =
                 backends.iter().map(|item| item.url.as_str()).collect();
             for record in &existing {
-                if !incoming_urls.contains(record.url.as_str()) {
+                if record.source != "managed" && !incoming_urls.contains(record.url.as_str()) {
                     tx.execute("DELETE FROM backends WHERE id = ?1", [record.id])?;
                 }
             }
@@ -3150,7 +3195,7 @@ impl GuardDatabase {
                 if let Some(old) = existing_by_url.get(&item.url) {
                     tx.execute(
                         "UPDATE backends SET name = ?1, url = ?2, token = ?3, weight = ?4, enabled = ?5,
-                            drain = ?6, timeout_ms = ?7, tags = ?8, updated_at = ?9 WHERE id = ?10",
+                            drain = ?6, timeout_ms = ?7, tags = ?8, adapter = ?9, updated_at = ?10 WHERE id = ?11",
                         params![
                             item.name,
                             item.url,
@@ -3160,14 +3205,15 @@ impl GuardDatabase {
                             item.drain as i64,
                             item.timeout_ms.map(|value| value as i64),
                             item.tags,
+                            item.adapter,
                             now,
                             old.id
                         ],
                     )?;
                 } else {
                     tx.execute(
-                        "INSERT INTO backends (name, url, token, weight, enabled, drain, timeout_ms, tags, created_at, updated_at)
-                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
+                        "INSERT INTO backends (name, url, token, weight, enabled, drain, timeout_ms, tags, adapter, created_at, updated_at)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)",
                         params![
                             item.name,
                             item.url,
@@ -3177,6 +3223,7 @@ impl GuardDatabase {
                             item.drain as i64,
                             item.timeout_ms.map(|value| value as i64),
                             item.tags,
+                            item.adapter,
                             now
                         ],
                     )?;
@@ -3504,30 +3551,33 @@ impl GuardDatabase {
             urls: Vec<String>,
             seen_userinfo: bool,
         }
-        let conn = self.conn.lock().expect("db mutex poisoned");
-        let cutoff = now_ms() - hours.clamp(1, 24 * 365) * 3_600_000;
-        let mut stmt = conn.prepare_cached(
-            "SELECT id, ts, sub_ids_json, sub_domains_json, userinfo_json, sub_urls_json, node_count FROM request_logs
-             WHERE ts >= ?1
-               AND response_kind = 'subscription'
-               AND (sub_ids_json != '[]' OR sub_urls_json != '[]' OR sub_domains_json != '[]')
-             ORDER BY ts DESC, id DESC",
-        )?;
-        let rows = stmt.query_map([cutoff], |r| {
-            Ok((
-                r.get::<_, i64>(0)?,
-                r.get::<_, i64>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, String>(3)?,
-                r.get::<_, Option<String>>(4)?,
-                r.get::<_, String>(5)?,
-                r.get::<_, Option<i64>>(6)?,
-            ))
-        })?;
+        type RawSubRow = (i64, i64, String, String, Option<String>, String, Option<i64>);
+        let raw_rows: Vec<RawSubRow> = {
+            let conn = self.conn.lock().expect("db mutex poisoned");
+            let cutoff = now_ms() - hours.clamp(1, 24 * 365) * 3_600_000;
+            let mut stmt = conn.prepare_cached(
+                "SELECT id, ts, sub_ids_json, sub_domains_json, userinfo_json, sub_urls_json, node_count FROM request_logs
+                 WHERE ts >= ?1
+                   AND response_kind = 'subscription'
+                   AND (sub_ids_json != '[]' OR sub_urls_json != '[]' OR sub_domains_json != '[]')
+                 ORDER BY ts DESC, id DESC",
+            )?;
+            let rows = stmt.query_map([cutoff], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, Option<String>>(4)?,
+                    r.get::<_, String>(5)?,
+                    r.get::<_, Option<i64>>(6)?,
+                ))
+            })?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()?
+        };
         let mut map: HashMap<String, Acc> = HashMap::new();
         let mut keys: Vec<String> = Vec::new();
-        for row in rows {
-            let (log_id, ts, ids_raw, domains_raw, userinfo_raw, urls_raw, node_count_raw) = row?;
+        for (log_id, ts, ids_raw, domains_raw, userinfo_raw, urls_raw, node_count_raw) in raw_rows {
             let domains = parse_string_vec(domains_raw);
             let urls = self.store.decrypt_list_json(&urls_raw);
             let ids = parse_string_vec(ids_raw);
@@ -4882,7 +4932,7 @@ mod tests {
         );
         assert_eq!(
             loaded.remote_configs[1].url,
-            crate::rule_center::dynamic_rule_canonical_url(crate::rule_center::DEFAULT_RULE_ID)
+            crate::rule_center::dynamic_rule_route_path(crate::rule_center::DEFAULT_RULE_ID)
         );
         assert!(loaded
             .dynamic_rules

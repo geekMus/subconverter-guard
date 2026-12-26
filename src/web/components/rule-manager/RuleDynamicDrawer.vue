@@ -234,11 +234,7 @@ const toleranceValue = computed<string>({
 });
 
 function addAlias() {
-  const nextIndex = props.modelValue.regionAliases.length;
   props.modelValue.regionAliases.push({ token: "", iso2: "" } as RegionAliasRule);
-  void nextTick(() => {
-    aliasTokenRefs.get(nextIndex)?.focus?.();
-  });
 }
 
 function removeAlias(index: number) {
@@ -331,6 +327,21 @@ function removeAlias(index: number) {
         <span v-if="modelValue.removedGroups.length" class="st-pill st-pill--compact shrink-0">
           {{ modelValue.removedGroups.length }}
         </span>
+      </div>
+
+      <div class="sg-dyn-switch-row mt-2.5">
+        <div>
+          <p class="text-xs font-medium text-ink">{{ t("移除仅含 DIRECT 的策略组") }}</p>
+          <p class="text-[11px] text-ink-3">
+            {{ t("成员全部为 DIRECT 的策略组不再输出，引用它的成员与规则自动改指 DIRECT。") }}
+          </p>
+        </div>
+        <UiSwitch
+          v-model="modelValue.dropDirectOnlyGroups"
+          :disabled="disabled"
+          :label="t('移除仅含 DIRECT 的策略组')"
+          @update:model-value="emit('validate')"
+        />
       </div>
 
       <div v-if="groupNames.length" class="mt-2.5 flex flex-wrap gap-1.5">
@@ -511,9 +522,9 @@ function removeAlias(index: number) {
           <label class="st-label">{{ t("容差（毫秒）") }}</label>
           <el-input v-model="toleranceValue" :disabled="disabled" class="mono" :aria-label="t('容差（毫秒）')" @blur="emit('validate')" />
         </div>
-        <div v-else-if="modelValue.regionGroupTemplate.type !== 'select'">
-          <label class="st-label">{{ t("超时（毫秒）") }}</label>
-          <el-input v-model="timeoutValue" :disabled="disabled" class="mono" :aria-label="t('超时（毫秒）')" @blur="emit('validate')" />
+        <div v-if="modelValue.regionGroupTemplate.type !== 'select'">
+          <label class="st-label">{{ t("测速超时（秒）") }}</label>
+          <el-input v-model="timeoutValue" :disabled="disabled" class="mono" :aria-label="t('测速超时（秒）')" placeholder="5" @blur="emit('validate')" />
         </div>
       </div>
       </UiCollapse>

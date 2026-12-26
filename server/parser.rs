@@ -495,6 +495,8 @@ pub(crate) fn is_subscription_link_line(line: &str) -> bool {
         "hysteria2://",
         "hy2://",
         "tuic://",
+        "anytls://",
+        "socks://",
     ];
     let trimmed = line.trim_start();
     PREFIXES
@@ -599,16 +601,24 @@ fn body_looks_like_subscription(body: &[u8]) -> bool {
 
 fn count_clash_proxies(text: &str) -> Option<usize> {
     let mut in_proxies = false;
+    let mut item_indent: Option<usize> = None;
     let mut count = 0usize;
     for line in text.lines() {
         let trimmed = line.trim();
         if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
         }
-        if !line.starts_with([' ', '\t']) {
+        let indent = line
+            .bytes()
+            .take_while(|b| *b == b' ' || *b == b'\t')
+            .count();
+        if indent == 0 {
             if in_proxies {
                 if trimmed == "-" || trimmed.starts_with("- ") {
-                    count += 1;
+                    let target = *item_indent.get_or_insert(0);
+                    if indent == target {
+                        count += 1;
+                    }
                     continue;
                 }
                 break;
@@ -652,7 +662,10 @@ fn count_clash_proxies(text: &str) -> Option<usize> {
             continue;
         }
         if in_proxies && (trimmed == "-" || trimmed.starts_with("- ")) {
-            count += 1;
+            let target = *item_indent.get_or_insert(indent);
+            if indent == target {
+                count += 1;
+            }
         }
     }
     in_proxies.then_some(count)
@@ -861,9 +874,20 @@ pub fn parse_subscription_request(path: &str, query_raw: &str) -> ParsedSubReque
             let decoded = safe_decode(val);
             for part in decoded.split('|').map(str::trim).filter(|s| !s.is_empty()) {
                 sub_urls.push(part.to_string());
-                if let Ok(parsed_url) = Url::parse(part) {
+                let candidate = if let Some(rest) = part.strip_prefix("tag:")
+                    && let Some((_, inner)) = rest.split_once(',')
+                {
+                    inner.trim()
+                } else {
+                    part
+                };
+                if let Ok(parsed_url) = Url::parse(candidate) {
                     if let Some(host) = parsed_url.host_str() {
-                        push_unique(&mut sub_domains, &mut domain_seen, host.to_lowercase());
+                        push_unique(
+                            &mut sub_domains,
+                            &mut domain_seen,
+                            host.trim_end_matches('.').to_ascii_lowercase(),
+                        );
                     }
                     for id in extract_ids_from_parsed(&parsed_url) {
                         push_unique(&mut sub_ids, &mut id_seen, id);

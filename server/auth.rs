@@ -128,14 +128,22 @@ pub fn totp_code(secret_hex: &str, timestamp_secs: u64) -> Option<String> {
     totp_code_for_counter(&secret, timestamp_secs / TOTP_STEP_SECS)
 }
 
+#[cfg(test)]
 pub fn verify_totp_code(secret_hex: &str, code: &str, timestamp_secs: u64) -> bool {
+    verify_totp_code_step(secret_hex, code, timestamp_secs).is_some()
+}
+
+/// Returns the matched 30-second TOTP time-step counter when valid.
+pub fn verify_totp_code_step(
+    secret_hex: &str,
+    code: &str,
+    timestamp_secs: u64,
+) -> Option<u64> {
     let code = code.trim();
     if code.len() != TOTP_DIGITS as usize || !code.bytes().all(|b| b.is_ascii_digit()) {
-        return false;
+        return None;
     }
-    let Ok(secret) = hex::decode(secret_hex) else {
-        return false;
-    };
+    let secret = hex::decode(secret_hex).ok()?;
     let counter = timestamp_secs / TOTP_STEP_SECS;
     for offset in [-1i64, 0, 1] {
         let Some(step) = counter.checked_add_signed(offset) else {
@@ -144,10 +152,10 @@ pub fn verify_totp_code(secret_hex: &str, code: &str, timestamp_secs: u64) -> bo
         if let Some(expected) = totp_code_for_counter(&secret, step)
             && expected.as_bytes().ct_eq(code.as_bytes()).into()
         {
-            return true;
+            return Some(step);
         }
     }
-    false
+    None
 }
 
 pub fn totp_otpauth_uri(secret_base32: &str) -> String {
@@ -192,6 +200,7 @@ struct SessionEntry {
 struct Inner {
     sessions: HashMap<String, SessionEntry>,
     failures: HashMap<String, FailureState>,
+    last_totp_step: Option<u64>,
 }
 
 #[derive(Default)]
@@ -341,6 +350,18 @@ impl SessionStore {
     /// Clear all login failure counters (used after a successful password change).
     pub fn clear_all_login_failures(&self) {
         self.lock().failures.clear();
+    }
+
+    /// Reject replayed TOTP codes within the same 30-second step window.
+    pub fn accept_totp_step(&self, step: u64) -> bool {
+        let mut inner = self.lock();
+        if let Some(last) = inner.last_totp_step
+            && step <= last
+        {
+            return false;
+        }
+        inner.last_totp_step = Some(step);
+        true
     }
 
     pub fn cleanup(&self) {

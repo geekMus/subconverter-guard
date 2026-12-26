@@ -585,12 +585,18 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-/// 在指定加密器的上下文中执行；退出时恢复原值。
+/// 在指定加密器的上下文中执行；退出（包括 panic）时恢复原值。
 pub(crate) fn with_current<T>(store: SecureStore, f: impl FnOnce() -> T) -> T {
+    struct RestoreGuard(Option<SecureStore>);
+    impl Drop for RestoreGuard {
+        fn drop(&mut self) {
+            let previous = self.0.take();
+            CURRENT_STORE.with(|cell| *cell.borrow_mut() = previous);
+        }
+    }
     let previous = CURRENT_STORE.with(|cell| cell.replace(Some(store)));
-    let result = f();
-    CURRENT_STORE.with(|cell| *cell.borrow_mut() = previous);
-    result
+    let _guard = RestoreGuard(previous);
+    f()
 }
 
 /// 用当前线程的加密器加密；未设置时原样返回（测试直连场景）。

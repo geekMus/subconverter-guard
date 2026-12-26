@@ -1,4 +1,5 @@
 import { localeTag, t } from "@shared/i18n";
+import { internalRuleId, isInternalRuleUrl } from "@shared/remoteConfig";
 import type { BlacklistType, RequestAction, RequestLogRecord } from "@shared/types";
 
 export const BLACKLIST_TYPE_META: Record<BlacklistType, { label: string; placeholder: string; hint: string }> = {
@@ -95,14 +96,75 @@ export const ACTION_META: Record<RequestAction, { label: string; className: stri
   },
 };
 
+function decodeTwice(raw: string): string {
+  let current = raw;
+  for (let i = 0; i < 2; i++) {
+    try {
+      const next = decodeURIComponent(current);
+      if (next === current) break;
+      current = next;
+    } catch {
+      break;
+    }
+  }
+  return current;
+}
+
+export function sanitizeConfigUrl(url: string): string {
+  const trimmed = (url ?? "").trim();
+  if (!trimmed) return "";
+  if (isInternalRuleUrl(trimmed)) return "";
+  const lower = decodeTwice(trimmed).toLowerCase();
+  if (
+    lower.includes("/__sg/") ||
+    lower.includes("rules.subgate.invalid") ||
+    lower.includes("hidden.invalid")
+  ) {
+    return "";
+  }
+  return trimmed;
+}
+
+export function sanitizeLogUrl(url: string): string {
+  const raw = url ?? "";
+  if (!raw) return raw;
+  const hashIdx = raw.indexOf("#");
+  const withoutHash = hashIdx >= 0 ? raw.slice(0, hashIdx) : raw;
+  const hash = hashIdx >= 0 ? raw.slice(hashIdx) : "";
+  const qIdx = withoutHash.indexOf("?");
+  if (qIdx < 0) {
+    return sanitizeConfigUrl(withoutHash) ? raw : "";
+  }
+  const base = withoutHash.slice(0, qIdx);
+  const query = withoutHash.slice(qIdx + 1);
+  const kept = query.split("&").filter((pair) => {
+    const index = pair.indexOf("=");
+    const key = index >= 0 ? pair.slice(0, index) : pair;
+    if (!/^(?:config|url)$/i.test(key)) return true;
+    const rawValue = index >= 0 ? pair.slice(index + 1) : "";
+    const decoded = decodeTwice(rawValue);
+    const lower = decoded.toLowerCase();
+    if (/^config$/i.test(key)) {
+      return !(
+        internalRuleId(decoded) !== null ||
+        lower.includes("/__sg/") ||
+        lower.includes("rules.subgate.invalid") ||
+        lower.includes("hidden.invalid")
+      );
+    }
+    return !(lower.includes("/__sg/f/") || lower.includes("node-mask.invalid"));
+  });
+  return kept.length > 0 ? `${base}?${kept.join("&")}${hash}` : `${base}${hash}`;
+}
+
 export function requestUrlOf(
   log: Pick<RequestLogRecord, "requestUrl" | "path" | "queryRaw">,
 ): string {
   const stored = (log.requestUrl || "").trim();
-  if (stored) return stored;
+  if (stored) return sanitizeLogUrl(stored);
   const path = log.path || "";
   const query = log.queryRaw || "";
-  return query ? `${path}?${query}` : path;
+  return sanitizeLogUrl(query ? `${path}?${query}` : path);
 }
 
 export function formatTime(ts: number): string {

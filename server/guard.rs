@@ -63,7 +63,12 @@ fn compile_rule(entry: BlacklistEntry) -> CompiledRule {
             String::new(),
             pattern.parse::<IpNet>().ok(),
         ),
-        BlacklistType::Domain | BlacklistType::Url | BlacklistType::Ua => {
+        BlacklistType::Domain => (
+            pattern.trim_end_matches('.').to_ascii_lowercase(),
+            String::new(),
+            None,
+        ),
+        BlacklistType::Url | BlacklistType::Ua => {
             (pattern.to_lowercase(), String::new(), None)
         }
         BlacklistType::SubId => (String::new(), String::new(), None),
@@ -188,7 +193,10 @@ impl GuardEngine {
                 }
                 Url::parse(trimmed)
                     .ok()
-                    .and_then(|url| url.host_str().map(|host| host.to_lowercase()))
+                    .and_then(|url| {
+                        url.host_str()
+                            .map(|host| host.trim_end_matches('.').to_ascii_lowercase())
+                    })
                     .unwrap_or_default()
             });
             let urls_lower = ruleset.has_url.then(|| {
@@ -387,10 +395,11 @@ fn matches_rule(rule: &CompiledRule, ctx: &RuleMatchContext<'_>) -> bool {
         BlacklistType::Domain => {
             let lower_pat = rule.pattern_lower.as_str();
             let match_host = |host: &str| {
-                host == lower_pat
-                    || (host.len() > lower_pat.len()
-                        && host.ends_with(lower_pat)
-                        && host.as_bytes()[host.len() - lower_pat.len() - 1] == b'.')
+                let norm = host.trim_end_matches('.').to_ascii_lowercase();
+                norm == lower_pat
+                    || (norm.len() > lower_pat.len()
+                        && norm.ends_with(lower_pat)
+                        && norm.as_bytes()[norm.len() - lower_pat.len() - 1] == b'.')
             };
             if ctx.parsed.sub_domains.iter().any(|h| match_host(h)) {
                 return true;

@@ -661,7 +661,7 @@ struct MaskMap {
     ports: HashMap<u16, u16>,
     port_scrubs: HashMap<u16, String>,
     host_ports: Vec<(String, u16)>,
-    host_port_map: HashMap<String, u16>,
+    host_port_map: HashMap<String, Vec<u16>>,
     host_prefix: String,
     scrub: Vec<(String, String)>,
     details: Vec<MaskTaskDetail>,
@@ -890,15 +890,22 @@ impl Sanitizer {
     fn finish_map(mut self) -> Result<(usize, MaskMap), String> {
         self.map.scrub.sort_by_key(|a| std::cmp::Reverse(a.0.len()));
         self.map.scrub.dedup_by(|a, b| a.0 == b.0);
-        self.map.host_ports.sort_by_key(|a| std::cmp::Reverse(a.0.len()));
-        self.map.host_ports.dedup_by(|a, b| a.0 == b.0);
+        self.map.host_ports.sort_by(|a, b| {
+            b.0.len()
+                .cmp(&a.0.len())
+                .then_with(|| a.0.cmp(&b.0))
+                .then_with(|| a.1.cmp(&b.1))
+        });
+        self.map.host_ports.dedup();
         self.map.host_prefix = format!("{MASK_PLACEHOLDER_PREFIX}-{}-h", self.map.nonce);
-        self.map.host_port_map = self
-            .map
-            .host_ports
-            .iter()
-            .map(|(host, port)| (host.clone(), *port))
-            .collect();
+        let mut by_host: HashMap<String, Vec<u16>> = HashMap::new();
+        for (host, port) in &self.map.host_ports {
+            let entry = by_host.entry(host.clone()).or_default();
+            if !entry.contains(port) {
+                entry.push(*port);
+            }
+        }
+        self.map.host_port_map = by_host;
         if self.node_count == 0 {
             return Err("未解析到可脱敏的节点".into());
         }
@@ -2161,24 +2168,34 @@ fn parse_ssr_link(rest: &str, ctx: &mut Sanitizer) -> Result<YamlMapping, String
         (text.as_str(), None)
     };
     let query_raw = query_raw.unwrap_or("");
-    let parts: Vec<&str> = main_raw.trim().splitn(6, ':').collect();
-    if parts.len() < 6 {
+    let (host, rest_parts): (String, Vec<&str>) = if let Some(after_bracket) = main_raw.trim().strip_prefix('[') {
+        let Some((h, tail)) = after_bracket.split_once("]:") else {
+            return Err("SSR 节点格式无效".into());
+        };
+        (h.trim().to_string(), tail.splitn(5, ':').collect())
+    } else {
+        let parts: Vec<&str> = main_raw.trim().splitn(6, ':').collect();
+        if parts.len() < 6 {
+            return Err("SSR 节点格式无效".into());
+        }
+        (parts[0].trim().to_string(), parts[1..].to_vec())
+    };
+    if rest_parts.len() < 5 {
         return Err("SSR 节点格式无效".into());
     }
-    let host = parts[0].trim().trim_matches(['[', ']']).to_string();
     if host.is_empty() {
         return Err("SSR 服务器地址无效".into());
     }
-    let port = parts[1]
+    let port = rest_parts[0]
         .trim()
         .parse::<u16>()
         .ok()
         .filter(|port| *port > 0)
         .ok_or_else(|| "SSR 端口无效".to_string())?;
-    let protocol = parts[2].trim().to_string();
-    let method = parts[3].trim().to_string();
-    let obfs = parts[4].trim().to_string();
-    let pass_raw = decode_base64_loose(parts[5].trim())
+    let protocol = rest_parts[1].trim().to_string();
+    let method = rest_parts[2].trim().to_string();
+    let obfs = rest_parts[3].trim().to_string();
+    let pass_raw = decode_base64_loose(rest_parts[4].trim())
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
         .ok_or_else(|| "SSR 密码解码失败".to_string())?;
     let mut name: Option<String> = None;
@@ -2409,7 +2426,7 @@ fn parse_hysteria2_link(rest: &str, ctx: &mut Sanitizer) -> Result<YamlMapping, 
         yaml_insert_str(&mut node, "hop-interval", hop);
     }
     if let Some(ports) = query_norm(q, &["ports"]).filter(|value| !value.is_empty()) {
-        yaml_insert_str(&mut node, "ports", ports);
+        yaml_insert_str(&mut node, "ports", ctx.fake_generic(&ports));
     }
     Ok(node)
 }
@@ -2478,7 +2495,7 @@ fn parse_hysteria_link(rest: &str, ctx: &mut Sanitizer) -> Result<YamlMapping, S
         yaml_insert_str(&mut node, "ca-str", ctx.fake_generic(&ca_str));
     }
     if let Some(ports) = query_norm(q, &["ports"]).filter(|value| !value.is_empty()) {
-        yaml_insert_str(&mut node, "ports", ports);
+        yaml_insert_str(&mut node, "ports", ctx.fake_generic(&ports));
     }
     if let Some(hop) = query_norm(q, &["hopinterval", "hop-interval"]).filter(|value| !value.is_empty()) {
         yaml_insert_str(&mut node, "hop-interval", hop);
@@ -3079,6 +3096,10 @@ impl ResponseRestorer {
             if text.contains('@') {
                 let restored = self.restore_line_text(&text);
                 let mut out = format!("{scheme}://{}", base64_encode_url_safe(restored.as_bytes()));
+                if let Some(query) = query {
+                    out.push('?');
+                    out.push_str(&self.restore_line_text(&query));
+                }
                 if let Some(fragment) = fragment {
                     out.push('#');
                     out.push_str(&self.restore_line_text(&fragment));
@@ -3086,7 +3107,7 @@ impl ResponseRestorer {
                 return out;
             }
         }
-        self.restore_line_text(rest)
+        format!("{scheme}://{}", self.restore_line_text(rest))
     }
 
     fn restore_line_text(&self, line: &str) -> String {
@@ -3115,10 +3136,12 @@ impl ResponseRestorer {
                         break;
                     }
                 }
-                if let Some(&fake_port) = self.map.host_port_map.get(&current[start..end])
-                    && !matched_ports.contains(&fake_port)
-                {
-                    matched_ports.push(fake_port);
+                if let Some(fake_ports) = self.map.host_port_map.get(&current[start..end]) {
+                    for &fake_port in fake_ports {
+                        if !matched_ports.contains(&fake_port) {
+                            matched_ports.push(fake_port);
+                        }
+                    }
                 }
                 search_from = end.max(start + prefix.len());
             }
@@ -3233,7 +3256,7 @@ fn replace_uuid_tokens(
     while let Some(rel) = input[pos..].find(UUID_MARKER_PREFIX) {
         let start = pos + rel;
         out.push_str(&input[pos..start]);
-        if start + 36 <= input.len() {
+        if start + 36 <= input.len() && input.is_char_boundary(start + 36) {
             let candidate = &input[start..start + 36];
             let shape_ok = candidate.as_bytes().iter().enumerate().all(|(i, b)| {
                 if matches!(i, 8 | 13 | 18 | 23) {
@@ -3289,7 +3312,7 @@ fn find_residual_uuid(
     let mut search_from = 0usize;
     while let Some(rel) = text[search_from..].find(UUID_MARKER_PREFIX) {
         let start = search_from + rel;
-        if start + 36 <= text.len() {
+        if start + 36 <= text.len() && text.is_char_boundary(start + 36) {
             let candidate = &text[start..start + 36];
             let shape_ok = candidate.as_bytes().iter().enumerate().all(|(i, b)| {
                 if matches!(i, 8 | 13 | 18 | 23) {
@@ -4555,4 +4578,41 @@ mod tests {
         assert!(callback_err.contains("第 36 列"), "{callback_err}");
     }
 
+    #[test]
+    fn restore_handles_multi_port_same_host_and_utf8_uuid_boundary() {
+        let mut sanitizer = Sanitizer::new();
+        let fake_host = sanitizer.fake_host("relay.example.com");
+        let fake_p1 = sanitizer.fake_port(10001);
+        let fake_p2 = sanitizer.fake_port(10002);
+        sanitizer.record_node(Some(&fake_host), Some(fake_p1)).unwrap();
+        sanitizer.record_node(Some(&fake_host), Some(fake_p2)).unwrap();
+        let (_, map) = sanitizer.finish_map().unwrap();
+        let restorer = ResponseRestorer {
+            map,
+            callback_replacements: Vec::new(),
+            userinfo: None,
+            stats: RefCell::new(RestoreStats::default()),
+        };
+        let input = format!(
+            "A = ss, {fake_host}, {fake_p1}\nB = ss, {fake_host}, {fake_p2}\n"
+        );
+        let restored = String::from_utf8(
+            restorer.restore_text_body(input.as_bytes()).unwrap(),
+        )
+        .unwrap();
+        assert!(restored.contains("relay.example.com, 10001"), "{restored}");
+        assert!(restored.contains("relay.example.com, 10002"), "{restored}");
+
+        // Must not panic if UUID_MARKER_PREFIX is followed by multibyte UTF-8 text.
+        let mut uuids = HashMap::new();
+        uuids.insert(
+            format!("{UUID_MARKER_PREFIX}-0000-0000-0000-000000000001"),
+            "11111111-1111-1111-1111-111111111111".into(),
+        );
+        let mut stats = RestoreStats::default();
+        let sample = format!("{UUID_MARKER_PREFIX}你好世界测试字符串补位");
+        let out = replace_uuid_tokens(&sample, &uuids, &mut stats);
+        assert_eq!(out, sample);
+        assert!(find_residual_uuid(&sample, &uuids).is_none());
+    }
 }

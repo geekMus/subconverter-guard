@@ -66,6 +66,8 @@ pub struct RulePostprocessProfile {
     pub extra_rules: Vec<String>,
     /// Clash / Mihomo 输出中要移除的策略组名称；支持 * 通配符。
     pub removed_groups: Vec<String>,
+    /// 自动移除成员只剩 DIRECT 的策略组，并把规则与成员引用改指 DIRECT。
+    pub drop_direct_only_groups: bool,
 }
 
 impl Default for RulePostprocessProfile {
@@ -87,6 +89,7 @@ impl Default for RulePostprocessProfile {
             region_aliases: Vec::new(),
             extra_rules: Vec::new(),
             removed_groups: Vec::new(),
+            drop_direct_only_groups: false,
         }
     }
 }
@@ -269,6 +272,7 @@ pub struct RegionPolicyConfig {
     pub aliases: Vec<RegionAliasRule>,
     pub extra_rules: Vec<String>,
     pub removed_groups: Vec<String>,
+    pub drop_direct_only_groups: bool,
 }
 
 impl Default for RegionPolicyConfig {
@@ -286,6 +290,7 @@ impl Default for RegionPolicyConfig {
             aliases: Vec::new(),
             extra_rules: Vec::new(),
             removed_groups: Vec::new(),
+            drop_direct_only_groups: false,
         }
     }
 }
@@ -1381,6 +1386,132 @@ fn remove_output_groups(doc: &mut Value, patterns: &[String]) -> bool {
     true
 }
 
+/// 移除成员只剩 DIRECT 的策略组，并把其他策略组与规则中对它的引用改指 DIRECT。
+fn drop_direct_only_groups(doc: &mut Value, enabled: bool) -> bool {
+    if !enabled {
+        return false;
+    }
+    let Some(root) = doc.as_mapping_mut() else {
+        return false;
+    };
+    let key = if root.contains_key("proxy-groups") {
+        "proxy-groups"
+    } else if root.contains_key("Proxy Group") {
+        "Proxy Group"
+    } else {
+        return false;
+    };
+    let mut all_removed: HashSet<String> = HashSet::new();
+    while let Some(groups) = root.get(key).and_then(Value::as_sequence) {
+        let mut removed = HashSet::new();
+        for group in groups {
+            let Some(map) = group.as_mapping() else {
+                continue;
+            };
+            let Some(name) = map.get("name").and_then(Value::as_str) else {
+                continue;
+            };
+            let members: Vec<&str> = map
+                .get("proxies")
+                .and_then(Value::as_sequence)
+                .map(|seq| {
+                    seq.iter()
+                        .filter_map(Value::as_str)
+                        .filter(|member| !member.eq_ignore_ascii_case(name))
+                        .collect()
+                })
+                .unwrap_or_default();
+            if members.is_empty() {
+                continue;
+            }
+            if members
+                .iter()
+                .all(|member| member.eq_ignore_ascii_case("DIRECT"))
+            {
+                removed.insert(name.to_string());
+            }
+        }
+        if removed.is_empty() {
+            break;
+        }
+        all_removed.extend(removed.iter().cloned());
+        let Some(group_list) = root.get_mut(key).and_then(Value::as_sequence_mut) else {
+            break;
+        };
+        let mut next = Vec::with_capacity(group_list.len());
+        for group in group_list.drain(..) {
+            let Some(mut map) = group.as_mapping().cloned() else {
+                next.push(group);
+                continue;
+            };
+            let Some(name) = map.get("name").and_then(Value::as_str).map(str::to_string) else {
+                next.push(Value::Mapping(map));
+                continue;
+            };
+            if removed.contains(&name) {
+                continue;
+            }
+            if let Some(members) = map.get_mut("proxies").and_then(Value::as_sequence_mut) {
+                let mut seen_direct = false;
+                let mut deduped = Vec::with_capacity(members.len());
+                for mut member in members.drain(..) {
+                    if let Some(text) = member.as_str()
+                        && removed.contains(text)
+                    {
+                        member = Value::String("DIRECT".into());
+                    }
+                    if member
+                        .as_str()
+                        .is_some_and(|text| text.eq_ignore_ascii_case("DIRECT"))
+                    {
+                        if seen_direct {
+                            continue;
+                        }
+                        seen_direct = true;
+                    }
+                    deduped.push(member);
+                }
+                *members = deduped;
+            }
+            next.push(Value::Mapping(map));
+        }
+        root.insert(Value::String(key.into()), Value::Sequence(next));
+    }
+    if all_removed.is_empty() {
+        return false;
+    }
+    if let Some(rules) = root.get_mut("rules").and_then(Value::as_sequence_mut) {
+        for rule in rules.iter_mut() {
+            let Some(text) = rule.as_str() else {
+                continue;
+            };
+            let mut parts: Vec<&str> = text.split(',').collect();
+            if parts.len() < 2 {
+                continue;
+            }
+            let mut target_idx = parts.len() - 1;
+            while target_idx > 1 {
+                let flag = parts[target_idx].trim();
+                if flag.eq_ignore_ascii_case("no-resolve")
+                    || flag.eq_ignore_ascii_case("src")
+                    || flag.eq_ignore_ascii_case("pre-resolve")
+                    || flag.eq_ignore_ascii_case("no-redirect")
+                {
+                    target_idx -= 1;
+                } else {
+                    break;
+                }
+            }
+            if all_removed.contains(parts[target_idx].trim()) {
+                parts[target_idx] = "DIRECT";
+                *rule = Value::String(parts.join(","));
+            }
+        }
+    }
+    true
+}
+
+
 pub fn process_clash_document(
     mut doc: Value,
     geo_by_server: &HashMap<String, GeoDecision>,
@@ -1399,7 +1530,8 @@ pub fn process_clash_document(
             return finish(None, report);
         }
     };
-    let changed = remove_output_groups(&mut doc, &cfg.removed_groups) || rewritten;
+    let dropped = drop_direct_only_groups(&mut doc, cfg.drop_direct_only_groups);
+    let changed = dropped || remove_output_groups(&mut doc, &cfg.removed_groups) || rewritten;
     if !changed {
         return finish(None, report);
     }
@@ -2244,6 +2376,60 @@ rules:
     }
 
     #[test]
+    fn drops_direct_only_groups_and_rewrites_references() {
+        let yaml = r#"proxies:
+  - name: "🇭🇰 香港 01"
+    type: vless
+proxy-groups:
+  - name: "🚀 节点选择"
+    type: select
+    proxies: ["DIRECT"]
+  - name: "☁️ CloudFlareCDN"
+    type: select
+    proxies: ["🚀 节点选择", "🇭🇰 香港节点"]
+  - name: "🇭🇰 香港节点"
+    type: url-test
+    proxies: ["🇭🇰 香港 01"]
+rules:
+  - "MATCH,🚀 节点选择"
+  - "DOMAIN-SUFFIX,example.com,☁️ CloudFlareCDN"
+"#;
+        let mut doc: Value = serde_yaml::from_str(yaml).unwrap();
+        assert!(super::drop_direct_only_groups(&mut doc, true));
+        let groups = doc["proxy-groups"].as_sequence().unwrap();
+        assert!(
+            !groups
+                .iter()
+                .any(|g| g.get("name").and_then(Value::as_str) == Some("🚀 节点选择"))
+        );
+        let cloudflare = groups
+            .iter()
+            .find(|g| g.get("name").and_then(Value::as_str) == Some("☁️ CloudFlareCDN"))
+            .unwrap();
+        let members: Vec<&str> = cloudflare
+            .get("proxies")
+            .and_then(Value::as_sequence)
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert_eq!(members, vec!["DIRECT", "🇭🇰 香港节点"]);
+        let rules: Vec<&str> = doc["rules"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert_eq!(
+            rules,
+            vec!["MATCH,DIRECT", "DOMAIN-SUFFIX,example.com,☁️ CloudFlareCDN"]
+        );
+
+        let mut disabled: Value = serde_yaml::from_str(yaml).unwrap();
+        assert!(!super::drop_direct_only_groups(&mut disabled, false));
+    }
+
+    #[test]
     fn builtin_style_selectors_add_only_existing_dynamic_regions() {
         let cfg = RegionPolicyConfig::default();
         let yaml = r#"
@@ -2712,5 +2898,43 @@ rules:
         let mut bad = defaults.clone();
         bad.extra_rules = vec!["INVALID_RULE".into()];
         assert!(normalize_rule_postprocess(bad).is_err());
+    }
+
+    #[test]
+    fn drop_direct_only_groups_rewrites_rules_with_trailing_options() {
+        let mut doc: Value = serde_yaml::from_str(
+            r#"
+proxies:
+  - { name: HK-01, type: ss, server: 1.1.1.1, port: 443 }
+proxy-groups:
+  - name: Main
+    type: select
+    proxies: [DirectOnly, NestedDirect, DIRECT, HK-01]
+  - name: DirectOnly
+    type: select
+    proxies: [DIRECT]
+  - name: NestedDirect
+    type: select
+    proxies: [DirectOnly]
+rules:
+  - IP-CIDR,127.0.0.0/8,DirectOnly,no-resolve
+  - GEOIP,LAN,NestedDirect,no-resolve
+  - MATCH,Main
+"#,
+        )
+        .unwrap();
+        assert!(drop_direct_only_groups(&mut doc, true));
+        let rendered = serde_yaml::to_string(&doc).unwrap();
+        assert!(!rendered.contains("DirectOnly"), "{rendered}");
+        assert!(!rendered.contains("NestedDirect"), "{rendered}");
+        assert!(rendered.contains("IP-CIDR,127.0.0.0/8,DIRECT,no-resolve"), "{rendered}");
+        assert!(rendered.contains("GEOIP,LAN,DIRECT,no-resolve"), "{rendered}");
+        let main_members: Vec<&str> = doc["proxy-groups"][0]["proxies"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert_eq!(main_members, vec!["DIRECT", "HK-01"]);
     }
 }

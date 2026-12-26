@@ -869,6 +869,7 @@ onBeforeUnmount(() => {
             v-else-if="activeTab === 'nodemask'"
             key="nodemask"
             @notify="notify"
+            @dirty-change="dirtyHandler('nodemask')"
           />
 
           <BlacklistView

@@ -12,6 +12,8 @@ import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
 import { useCopyFeedback } from "../composables/useCopyFeedback";
 import { formatFullTime } from "../format";
+import DataTable from "./ui/DataTable.vue";
+import type { DataTableColumn } from "./ui/dataTable";
 import EmptyState from "./ui/EmptyState.vue";
 import UiButton from "./ui/UiButton.vue";
 import UiDialog from "./ui/UiDialog.vue";
@@ -226,6 +228,86 @@ function endpointText(node: AggNodeItem): string {
     : `${node.server}:${node.port}`;
 }
 
+const nodeColumns = computed<DataTableColumn<AggNodeItem>[]>(() => [
+  {
+    key: "index",
+    label: "#",
+    align: "right",
+    width: 48,
+    maxWidth: 56,
+    grow: 0,
+    tdClass: "mono text-[11px] text-ink-3",
+  },
+  {
+    key: "region",
+    label: t("地区"),
+    width: 96,
+    maxWidth: 116,
+    grow: 0.2,
+    tdClass: "whitespace-nowrap text-[12px] text-ink-2",
+  },
+  {
+    key: "name",
+    label: t("节点名称"),
+    minWidth: 160,
+    grow: 2.2,
+    tdClass: "min-w-0",
+  },
+  {
+    key: "protocol",
+    label: t("协议"),
+    width: 88,
+    maxWidth: 96,
+    grow: 0,
+    tdClass: "whitespace-nowrap",
+  },
+  {
+    key: "server",
+    label: t("服务器"),
+    minWidth: 150,
+    maxWidth: 230,
+    grow: 1.2,
+    tdClass: "mono min-w-0 text-[12px] text-ink-2",
+  },
+  {
+    key: "transport",
+    label: t("传输 / 安全"),
+    width: 108,
+    maxWidth: 120,
+    grow: 0,
+    tdClass: "whitespace-nowrap",
+  },
+  ...(props.mode === "profile"
+    ? [
+        {
+          key: "sourceName",
+          label: t("来源"),
+          width: 104,
+          maxWidth: 136,
+          grow: 0.4,
+          tdClass: "min-w-0 text-[12px] text-ink-2",
+        } satisfies DataTableColumn<AggNodeItem>,
+      ]
+    : []),
+  {
+    key: "actions",
+    label: t("操作"),
+    align: "right",
+    width: 56,
+    maxWidth: 64,
+    grow: 0,
+    tdClass: "whitespace-nowrap",
+  },
+]);
+
+function nodeRowKey(row: AggNodeItem): number {
+  return row.index;
+}
+
+function nodeRowClass(row: AggNodeItem): string {
+  return row.isInfoNode || !row.clashSupported ? "opacity-65" : "";
+}
+
 async function copyNode(node: AggNodeItem) {
   const text = `${node.name} (${endpointText(node)})`;
   try {
@@ -244,6 +326,7 @@ async function copyNode(node: AggNodeItem) {
     :title="title"
     :description="dialogDescription"
     size="xl"
+    fill-height
     @update:open="emit('update:open', $event)"
   >
     <div class="st-nodes-dialog">
@@ -378,109 +461,89 @@ async function copyNode(node: AggNodeItem) {
         </template>
       </EmptyState>
       <template v-else>
-        <!-- Desktop table -->
-        <div class="st-nodes-table-wrap hidden sm:block">
-          <table class="st-table st-nodes-table w-full">
-            <thead>
-              <tr>
-                <th class="w-12 text-right">#</th>
-                <th class="w-32">{{ t("地区") }}</th>
-                <th>{{ t("节点名称") }}</th>
-                <th class="w-24">{{ t("协议") }}</th>
-                <th class="w-52">{{ t("服务器") }}</th>
-                <th class="w-28">{{ t("传输 / 安全") }}</th>
-                <th v-if="mode === 'profile'" class="w-32">{{ t("来源") }}</th>
-                <th class="w-16 text-right">{{ t("操作") }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="node in pagedNodes"
-                :key="node.index"
-                class="st-table__row"
-                :class="{ 'opacity-65': node.isInfoNode || !node.clashSupported }"
-              >
-                <td class="mono text-right text-[11px] text-ink-3">{{ node.index }}</td>
-                <td class="whitespace-nowrap text-[12px] text-ink-2">{{ node.region }}</td>
-                <td class="min-w-0">
-                  <div class="flex items-center gap-1.5 min-w-0">
-                    <span class="truncate font-medium text-ink" :title="node.name">{{ node.name }}</span>
-                    <el-tag v-if="node.isInfoNode" class="st-pill st-pill--compact st-pill--warn shrink-0">{{ t("信息") }}</el-tag>
-                    <el-tag v-if="!node.clashSupported" class="st-pill st-pill--compact st-pill--danger shrink-0">{{ t("未支持") }}</el-tag>
-                  </div>
-                </td>
-                <td>
-                  <el-tag class="st-pill st-pill--compact mono uppercase" :class="protocolPillClass(node.protocol)">
-                    {{ node.protocol }}
-                  </el-tag>
-                </td>
-                <td class="mono max-w-[220px] truncate text-[12px] text-ink-2" :title="endpointText(node)">
-                  {{ endpointText(node) }}
-                </td>
-                <td>
-                  <div class="flex flex-wrap items-center gap-1">
-                    <el-tag v-if="node.network" class="st-pill st-pill--compact mono uppercase">{{ node.network }}</el-tag>
-                    <el-tag v-if="node.tls" class="st-pill st-pill--compact st-pill--ok">TLS</el-tag>
-                    <span v-if="!node.network && !node.tls" class="text-[11px] text-ink-3">—</span>
-                  </div>
-                </td>
-                <td v-if="mode === 'profile'" class="max-w-[140px] truncate text-[12px] text-ink-2" :title="node.sourceName">
-                  {{ node.sourceName }}
-                </td>
-                <td class="text-right">
-                  <el-button
-                    text
-                    class="st-el-icon-btn st-el-icon-btn--sm"
-                    :title="isCopied(`agg-node:${node.index}`) ? t('已复制') : t('复制节点信息')"
-                    :aria-label="isCopied(`agg-node:${node.index}`) ? t('已复制') : t('复制节点信息')"
-                    @click="copyNode(node)"
-                  >
-                    <Check v-if="isCopied(`agg-node:${node.index}`)" class="h-3.5 w-3.5 text-ok" />
-                    <Copy v-else class="h-3.5 w-3.5" />
-                  </el-button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <!-- Mobile borderless divider list -->
-        <div class="st-nodes-mobile sm:hidden">
-          <div
-            v-for="node in pagedNodes"
-            :key="node.index"
-            class="st-nodes-mobile-row"
-            :class="{ 'opacity-65': node.isInfoNode || !node.clashSupported }"
+        <div class="st-nodes-table-card">
+          <DataTable
+            :columns="nodeColumns"
+            :rows="pagedNodes"
+            :row-key="nodeRowKey"
+            :row-class="nodeRowClass"
+            :label="title"
+            :fill="true"
+            table-class="st-nodes-data-table"
           >
-            <div class="min-w-0 flex-1">
-              <div class="flex items-start justify-between gap-2">
-                <p class="break-words text-[13px] font-medium leading-snug text-ink">{{ node.name }}</p>
-                <span class="mono shrink-0 text-[11px] text-ink-3">#{{ node.index }}</span>
+            <template #cell-name="{ row }">
+              <div class="flex min-w-0 items-center gap-1.5">
+                <span class="truncate font-medium text-ink" :title="row.name">{{ row.name }}</span>
+                <el-tag v-if="row.isInfoNode" class="st-pill st-pill--compact st-pill--warn shrink-0">{{ t("信息") }}</el-tag>
+                <el-tag v-if="!row.clashSupported" class="st-pill st-pill--compact st-pill--danger shrink-0">{{ t("未支持") }}</el-tag>
               </div>
-              <p class="mono mt-1 break-all text-[11.5px] text-ink-3">{{ endpointText(node) }}</p>
-              <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
-                <span class="text-[11px] text-ink-2">{{ node.region }}</span>
-                <el-tag class="st-pill st-pill--compact mono uppercase" :class="protocolPillClass(node.protocol)">
-                  {{ node.protocol }}
-                </el-tag>
-                <el-tag v-if="node.network" class="st-pill st-pill--compact mono uppercase">{{ node.network }}</el-tag>
-                <el-tag v-if="node.tls" class="st-pill st-pill--compact st-pill--ok">TLS</el-tag>
-                <el-tag v-if="node.isInfoNode" class="st-pill st-pill--compact st-pill--warn">{{ t("信息") }}</el-tag>
-                <el-tag v-if="!node.clashSupported" class="st-pill st-pill--compact st-pill--danger">{{ t("未支持") }}</el-tag>
-                <span v-if="mode === 'profile' && node.sourceName" class="text-[11px] text-ink-3">· {{ node.sourceName }}</span>
+            </template>
+            <template #cell-protocol="{ row }">
+              <el-tag class="st-pill st-pill--compact mono uppercase" :class="protocolPillClass(row.protocol)">
+                {{ row.protocol }}
+              </el-tag>
+            </template>
+            <template #cell-server="{ row }">
+              <span class="block truncate" :title="endpointText(row)">{{ endpointText(row) }}</span>
+            </template>
+            <template #cell-transport="{ row }">
+              <div class="flex flex-wrap items-center gap-1">
+                <el-tag v-if="row.network" class="st-pill st-pill--compact mono uppercase">{{ row.network }}</el-tag>
+                <el-tag v-if="row.tls" class="st-pill st-pill--compact st-pill--ok">TLS</el-tag>
+                <span v-if="!row.network && !row.tls" class="text-[11px] text-ink-3">—</span>
               </div>
-            </div>
-            <el-button
-              text
-              class="st-el-icon-btn shrink-0"
-              :title="isCopied(`agg-node:${node.index}`) ? t('已复制') : t('复制节点信息')"
-              :aria-label="isCopied(`agg-node:${node.index}`) ? t('已复制') : t('复制节点信息')"
-              @click="copyNode(node)"
-            >
-              <Check v-if="isCopied(`agg-node:${node.index}`)" class="h-4 w-4 text-ok" />
-              <Copy v-else class="h-4 w-4" />
-            </el-button>
-          </div>
+            </template>
+            <template #cell-sourceName="{ row }">
+              <span class="block truncate" :title="row.sourceName">{{ row.sourceName }}</span>
+            </template>
+            <template #cell-actions="{ row }">
+              <el-button
+                text
+                class="st-el-icon-btn st-el-icon-btn--sm"
+                :title="isCopied(`agg-node:${row.index}`) ? t('已复制') : t('复制节点信息')"
+                :aria-label="isCopied(`agg-node:${row.index}`) ? t('已复制') : t('复制节点信息')"
+                @click="copyNode(row)"
+              >
+                <Check v-if="isCopied(`agg-node:${row.index}`)" class="h-3.5 w-3.5 text-ok" />
+                <Copy v-else class="h-3.5 w-3.5" />
+              </el-button>
+            </template>
+            <template #mobile="{ row }">
+              <div
+                class="st-nodes-mobile-row"
+                :class="{ 'opacity-65': row.isInfoNode || !row.clashSupported }"
+              >
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-start justify-between gap-2">
+                    <p class="break-words text-[13px] font-medium leading-snug text-ink">{{ row.name }}</p>
+                    <span class="mono shrink-0 text-[11px] text-ink-3">#{{ row.index }}</span>
+                  </div>
+                  <p class="mono mt-1 break-all text-[11.5px] text-ink-3">{{ endpointText(row) }}</p>
+                  <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+                    <span class="text-[11px] text-ink-2">{{ row.region }}</span>
+                    <el-tag class="st-pill st-pill--compact mono uppercase" :class="protocolPillClass(row.protocol)">
+                      {{ row.protocol }}
+                    </el-tag>
+                    <el-tag v-if="row.network" class="st-pill st-pill--compact mono uppercase">{{ row.network }}</el-tag>
+                    <el-tag v-if="row.tls" class="st-pill st-pill--compact st-pill--ok">TLS</el-tag>
+                    <el-tag v-if="row.isInfoNode" class="st-pill st-pill--compact st-pill--warn">{{ t("信息") }}</el-tag>
+                    <el-tag v-if="!row.clashSupported" class="st-pill st-pill--compact st-pill--danger">{{ t("未支持") }}</el-tag>
+                    <span v-if="mode === 'profile' && row.sourceName" class="text-[11px] text-ink-3">· {{ row.sourceName }}</span>
+                  </div>
+                </div>
+                <el-button
+                  text
+                  class="st-el-icon-btn shrink-0"
+                  :title="isCopied(`agg-node:${row.index}`) ? t('已复制') : t('复制节点信息')"
+                  :aria-label="isCopied(`agg-node:${row.index}`) ? t('已复制') : t('复制节点信息')"
+                  @click="copyNode(row)"
+                >
+                  <Check v-if="isCopied(`agg-node:${row.index}`)" class="h-4 w-4 text-ok" />
+                  <Copy v-else class="h-4 w-4" />
+                </el-button>
+              </div>
+            </template>
+          </DataTable>
         </div>
 
         <div class="st-nodes-pagination">
@@ -508,6 +571,7 @@ async function copyNode(node: AggNodeItem) {
 }
 .st-nodes-stats {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 16px;
@@ -528,16 +592,18 @@ async function copyNode(node: AggNodeItem) {
 }
 .st-nodes-filters {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
 .st-nodes-regions {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  max-height: 92px;
+  max-height: 76px;
   overflow-y: auto;
 }
 .st-nodes-chip {
@@ -579,6 +645,7 @@ async function copyNode(node: AggNodeItem) {
 }
 .st-nodes-state {
   display: flex;
+  flex: 1 1 auto;
   align-items: center;
   justify-content: center;
   gap: 8px;
@@ -588,33 +655,49 @@ async function copyNode(node: AggNodeItem) {
   color: var(--st-ink-3);
   font-size: 12.5px;
 }
-.st-nodes-table-wrap {
-  max-height: clamp(280px, 50dvh, 480px);
-  overflow: auto;
+.st-nodes-table-card {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
   border: 1px solid var(--st-line);
   border-radius: 10px;
   background: var(--st-bg);
-}
-.st-nodes-table thead th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--st-bg-soft);
-}
-.st-nodes-mobile {
-  max-height: clamp(280px, 54dvh, 460px);
-  overflow-y: auto;
+  overflow: hidden;
 }
 .st-nodes-mobile-row {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  padding: 10px 2px;
-}
-.st-nodes-mobile-row + .st-nodes-mobile-row {
-  border-top: 1px solid var(--st-line);
+  padding: 2px 0;
 }
 .st-nodes-pagination {
-  padding-top: 4px;
+  flex: none;
+  padding-top: 2px;
+}
+@media (min-width: 640px) and (min-height: 580px) {
+  .st-nodes-dialog {
+    flex: 1 1 auto;
+    height: 100%;
+    min-height: 0;
+  }
+  .st-nodes-table-card {
+    flex: 1 1 0;
+  }
+}
+@media (min-width: 640px) and (max-height: 579px) {
+  .st-nodes-table-card {
+    flex: none;
+    height: clamp(240px, 58vh, 360px);
+  }
+}
+@media (max-width: 639px) {
+  .st-nodes-table-card {
+    flex: none;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
 }
 </style>

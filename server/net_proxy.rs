@@ -133,10 +133,15 @@ impl ResolvedProxy {
         raw_bypass: &str,
     ) -> Result<Option<Self>, String> {
         match normalize_proxy_mode(mode)?.as_str() {
-            PROXY_MODE_SYSTEM => Ok(Some(Self {
-                kind: ProxyKind::System,
-                bypass: Vec::new(),
-            })),
+            PROXY_MODE_SYSTEM => {
+                if !system_proxy_env().detected() {
+                    return Ok(None);
+                }
+                Ok(Some(Self {
+                    kind: ProxyKind::System,
+                    bypass: Vec::new(),
+                }))
+            }
             PROXY_MODE_CUSTOM => {
                 let (url, bypass) =
                     normalize_proxy_settings(PROXY_MODE_CUSTOM, raw_url, raw_bypass)?;
@@ -281,14 +286,29 @@ pub fn redact_proxy_credentials(raw: &str) -> String {
     if trimmed.is_empty() {
         return String::new();
     }
-    let Ok(mut url) = Url::parse(trimmed) else {
-        return trimmed.to_string();
-    };
-    if !url.username().is_empty() || url.password().is_some() {
-        let _ = url.set_username("");
-        let _ = url.set_password(None);
+    if let Ok(mut url) = Url::parse(trimmed) {
+        if !url.username().is_empty() || url.password().is_some() {
+            let _ = url.set_username("");
+            let _ = url.set_password(None);
+        }
+        return url.to_string();
     }
-    url.to_string()
+    if let Ok(mut url) = Url::parse(&format!("http://{trimmed}")) {
+        if !url.username().is_empty() || url.password().is_some() {
+            let _ = url.set_username("");
+            let _ = url.set_password(None);
+        }
+        return url
+            .to_string()
+            .strip_prefix("http://")
+            .unwrap_or(trimmed)
+            .trim_end_matches('/')
+            .to_string();
+    }
+    if let Some((_, tail)) = trimmed.rsplit_once('@') {
+        return tail.to_string();
+    }
+    trimmed.to_string()
 }
 
 fn parse_bypass_rules(raw: &str) -> Vec<BypassRule> {
@@ -500,7 +520,11 @@ mod tests {
         assert!(ResolvedProxy::from_settings(&settings).unwrap().is_none());
 
         settings.proxy_mode = PROXY_MODE_SYSTEM.into();
-        assert!(ResolvedProxy::from_settings(&settings).unwrap().is_some());
+        let expected_system = system_proxy_env().detected();
+        assert_eq!(
+            ResolvedProxy::from_settings(&settings).unwrap().is_some(),
+            expected_system
+        );
 
         settings.proxy_mode = PROXY_MODE_CUSTOM.into();
         settings.proxy_url.clear();

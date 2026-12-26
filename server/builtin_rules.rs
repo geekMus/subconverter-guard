@@ -10,6 +10,7 @@ pub const SUBGATE_ONLINE_FULL_CF_ID: &str = "subgate-online-full-cf";
 /// Reserved, non-resolvable origin used to identify the built-in rule when the
 /// administrator has not configured a public base URL. The gateway rewrites the
 /// `config` parameter to a backend-fetchable URL before forwarding.
+#[cfg(test)]
 pub const BUILTIN_RULE_CANONICAL_ORIGIN: &str = "https://rules.subgate.invalid";
 pub const ACL4SSR_ONLINE_FULL_CF_SOURCE: &str =
     "https://raw.githubusercontent.com/cmliu/ACL4SSR/main/Clash/config/ACL4SSR_Online_Full_CF.ini";
@@ -40,6 +41,7 @@ impl BuiltinRule {
         format!("{}{}.ini", BUILTIN_RULE_ROUTE_PREFIX, self.id)
     }
 
+    #[cfg(test)]
     pub fn canonical_config_url(&self) -> String {
         format!("{}{}", BUILTIN_RULE_CANONICAL_ORIGIN, self.route_path())
     }
@@ -113,7 +115,7 @@ pub fn builtin_remote_config_item(rule: &BuiltinRule) -> crate::models::RemoteCo
     crate::models::RemoteConfigItem {
         group: rule.group.to_string(),
         label: rule.label.to_string(),
-        url: rule.canonical_config_url(),
+        url: rule.route_path(),
         tags: vec![crate::models::RemoteConfigTag {
             text: "推荐".to_string(),
             color: "#2563eb".to_string(),
@@ -196,7 +198,7 @@ pub fn upstream_fetch_url(rule: &BuiltinRule, settings: &RuntimeSettings) -> Str
 
 /// URL exposed to the public page / generated subscription links.
 pub fn public_config_url(rule: &BuiltinRule, settings: &RuntimeSettings) -> String {
-    self_hosted_url(rule, settings).unwrap_or_else(|| rule.canonical_config_url())
+    self_hosted_url(rule, settings).unwrap_or_else(|| rule.route_path())
 }
 
 pub fn normalize_fetch_mode(raw: &str) -> Result<String, String> {
@@ -240,7 +242,7 @@ mod tests {
         let rule = rule_by_id(SUBGATE_ONLINE_FULL_CF_ID).unwrap();
         let defaults = RuntimeSettings::default();
         assert_eq!(upstream_fetch_url(rule, &defaults), rule.upstream_source);
-        assert_eq!(public_config_url(rule, &defaults), rule.canonical_config_url());
+        assert_eq!(public_config_url(rule, &defaults), rule.route_path());
 
         let hosted = RuntimeSettings {
             public_base_url: "https://sub.example.com/".into(),

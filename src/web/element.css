@@ -155,6 +155,17 @@ html.dark {
   flex: none;
   padding: 0;
 }
+@media (min-width: 640px) and (min-height: 580px) {
+  .st-el-dialog.el-dialog.st-el-dialog--fill {
+    height: min(86vh, 820px);
+    max-height: min(86vh, 820px);
+  }
+  .st-el-dialog.st-el-dialog--fill .st-dialog-body.st-dialog-body--fill {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+}
 
 /* Select */
 .st-el-select {

@@ -38,7 +38,10 @@ const FLOW_STAGE_DEFS = computed<readonly FlowStage[]>(() => [
   { key: "restore", label: t("还原"), progress: 90 },
 ]);
 
-const emit = defineEmits<{ notify: [msg: string, tone?: "ok" | "err"] }>();
+const emit = defineEmits<{
+  notify: [msg: string, tone?: "ok" | "err"];
+  dirtyChange: [dirty: boolean, count: number];
+}>();
 
 const status = ref<NodeMaskStatus | null>(null);
 const settings = ref<RuntimeSettings | null>(null);
@@ -75,6 +78,19 @@ const draftDirty = computed(() => {
     edit.publicBaseUrl.trim() !== (base.nodeMaskPublicBaseUrl ?? "").trim()
   );
 });
+watch(
+  [() => edit.enabled, () => edit.publicBaseUrl],
+  () => {
+    saveError.value = "";
+  },
+);
+watch(
+  draftDirty,
+  (dirty) => {
+    emit("dirtyChange", dirty, dirty ? 1 : 0);
+  },
+  { immediate: true },
+);
 const publicBaseMissing = computed(
   () => edit.enabled && edit.publicBaseUrl.trim().length === 0,
 );

@@ -34,9 +34,9 @@ const TOKEN_ALPHABET: &[u8] = b"23456789abcdefghjkmnpqrstuvwxyz";
 const PASSWORD_KEY: &str = concat!("pass", "word");
 const OBFS_PASSWORD_KEY: &str = concat!("obfs-", "pass", "word");
 
-const SOURCE_COLUMNS: &str = "id, name, url, user_agent, note, enabled, sort_order, last_fetch_at, last_status, last_error, format, node_count, upload, download, total, expire_at, nodes_json, created_at, updated_at, refresh_interval_minutes";
-const SOURCE_META_COLUMNS: &str = "id, name, url, user_agent, note, enabled, sort_order, last_fetch_at, last_status, last_error, format, node_count, upload, download, total, expire_at, created_at, updated_at, refresh_interval_minutes";
-const PROFILE_COLUMNS: &str = "id, name, description, token, enabled, sort_order, source_ids_json, include_keywords, exclude_keywords, region_groups, prefix_source_name, dedup_nodes, node_sort, rule_config_url, last_access_at, access_count, created_at, updated_at";
+const SOURCE_COLUMNS: &str = "id, name, url, user_agent, note, enabled, sort_order, last_fetch_at, last_status, last_error, format, node_count, upload, download, total, expire_at, nodes_json, created_at, updated_at, refresh_interval_minutes, pause_refresh";
+const SOURCE_META_COLUMNS: &str = "id, name, url, user_agent, note, enabled, sort_order, last_fetch_at, last_status, last_error, format, node_count, upload, download, total, expire_at, created_at, updated_at, refresh_interval_minutes, pause_refresh";
+const PROFILE_COLUMNS: &str = "id, name, description, token, enabled, sort_order, source_ids_json, include_keywords, exclude_keywords, region_groups, prefix_source_name, dedup_nodes, node_sort, rule_config_url, last_access_at, access_count, created_at, updated_at, rename_nodes, keep_node_traits";
 
 const MAX_CONCURRENT_REFRESHES: usize = 8;
 const MAX_CONCURRENT_BG_REFRESHES: usize = 6;
@@ -86,6 +86,8 @@ pub struct AggSourceRow {
     pub user_agent: String,
     pub note: String,
     pub enabled: bool,
+    /// 暂停更新：仍参与聚合输出，但自动刷新、刷新全部与单条刷新都会跳过
+    pub pause_refresh: bool,
     pub sort_order: i64,
     pub last_fetch_at: Option<i64>,
     pub last_status: String,
@@ -116,6 +118,8 @@ pub struct AggProfileRow {
     pub region_groups: bool,
     pub prefix_source_name: bool,
     pub dedup_nodes: bool,
+    pub rename_nodes: bool,
+    pub keep_node_traits: bool,
     pub node_sort: String,
     pub rule_config_url: String,
     pub last_access_at: Option<i64>,
@@ -253,7 +257,9 @@ type InflightSender = tokio::sync::broadcast::Sender<Result<AggSourceRow, String
 
 static PROFILE_CACHE: OnceLock<Mutex<ProfileCacheState>> = OnceLock::new();
 static SOURCE_NODES_CACHE: OnceLock<Mutex<SourceNodesCacheState>> = OnceLock::new();
-static INFLIGHT_REFRESHES: OnceLock<Mutex<HashMap<(u64, i64), InflightSender>>> = OnceLock::new();
+type InflightKey = (u64, i64, i64);
+type InflightMap = HashMap<InflightKey, InflightSender>;
+static INFLIGHT_REFRESHES: OnceLock<Mutex<InflightMap>> = OnceLock::new();
 static AGG_MUTATION_GEN: AtomicU64 = AtomicU64::new(1);
 
 fn profile_cache() -> &'static Mutex<ProfileCacheState> {
@@ -264,12 +270,12 @@ fn source_nodes_cache() -> &'static Mutex<SourceNodesCacheState> {
     SOURCE_NODES_CACHE.get_or_init(|| Mutex::new(SourceNodesCacheState::default()))
 }
 
-fn inflight_refreshes() -> &'static Mutex<HashMap<(u64, i64), InflightSender>> {
+fn inflight_refreshes() -> &'static Mutex<InflightMap> {
     INFLIGHT_REFRESHES.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 struct InflightGuard {
-    key: (u64, i64),
+    key: InflightKey,
     sender: Option<InflightSender>,
 }
 
@@ -341,6 +347,8 @@ fn profile_fingerprint(profile: &AggProfileRow, sources: &[AggSourceRow]) -> u64
     profile.region_groups.hash(&mut hasher);
     profile.prefix_source_name.hash(&mut hasher);
     profile.dedup_nodes.hash(&mut hasher);
+    profile.rename_nodes.hash(&mut hasher);
+    profile.keep_node_traits.hash(&mut hasher);
     profile.node_sort.hash(&mut hasher);
     for source_id in &profile.source_ids {
         source_id.hash(&mut hasher);
@@ -486,6 +494,7 @@ fn map_source_meta_row(row: &Row<'_>) -> rusqlite::Result<AggSourceRow> {
         created_at: row.get(16)?,
         updated_at: row.get(17)?,
         refresh_interval_minutes: row.get(18)?,
+        pause_refresh: row.get::<_, i64>(19)? != 0,
     })
 }
 
@@ -512,6 +521,7 @@ fn map_source_row(row: &Row<'_>) -> rusqlite::Result<AggSourceRow> {
         created_at: row.get(17)?,
         updated_at: row.get(18)?,
         refresh_interval_minutes: row.get(19)?,
+        pause_refresh: row.get::<_, i64>(20)? != 0,
     })
 }
 
@@ -537,6 +547,8 @@ fn map_profile_row(row: &Row<'_>) -> rusqlite::Result<AggProfileRow> {
         access_count: row.get(15)?,
         created_at: row.get(16)?,
         updated_at: row.get(17)?,
+        rename_nodes: row.get::<_, i64>(18)? != 0,
+        keep_node_traits: row.get::<_, i64>(19)? != 0,
     })
 }
 
@@ -561,10 +573,18 @@ pub fn sanitize_rule_config_url(raw: Option<&str>) -> Result<String, String> {
         }
         return Ok(trimmed.to_string());
     }
-    if trimmed.starts_with("/__sg/rules/") || trimmed.starts_with("/rules/") {
-        return Ok(trimmed.to_string());
+    if trimmed.starts_with(crate::builtin_rules::BUILTIN_RULE_ROUTE_PREFIX) {
+        if trimmed.contains("..") || trimmed.contains('?') || trimmed.contains('#') {
+            return Err("规则链接格式不正确".into());
+        }
+        let valid_builtin = crate::builtin_rules::rule_from_route_path(trimmed).is_some();
+        let valid_dynamic = crate::rule_center::dynamic_rule_id_from_route_path(trimmed).is_some();
+        if valid_builtin || valid_dynamic {
+            return Ok(trimmed.to_string());
+        }
+        return Err("规则链接格式不正确".into());
     }
-    Err("规则链接需以 http://、https:// 或 /__sg/rules/ 开头".into())
+    Err("请选择有效的分流规则，或输入 http:// / https:// 规则地址".into())
 }
 
 fn normalize_node_sort(raw: &str) -> &'static str {
@@ -685,12 +705,13 @@ fn insert_source_conn(
     user_agent: &str,
     note: &str,
     enabled: bool,
+    pause_refresh: bool,
     refresh_interval_minutes: i64,
     now: i64,
 ) -> rusqlite::Result<AggSourceRow> {
     let sort_order = next_sort_order(conn, "agg_sources")?;
     conn.execute(
-        "INSERT INTO agg_sources (name, url, user_agent, note, enabled, sort_order, refresh_interval_minutes, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        "INSERT INTO agg_sources (name, url, user_agent, note, enabled, sort_order, refresh_interval_minutes, created_at, updated_at, pause_refresh) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
             name,
             crate::secure_store::encrypt_current(url),
@@ -700,7 +721,8 @@ fn insert_source_conn(
             sort_order,
             refresh_interval_minutes,
             now,
-            now
+            now,
+            if pause_refresh { 1 } else { 0 }
         ],
     )?;
     let id = conn.last_insert_rowid();
@@ -714,7 +736,7 @@ fn update_source_conn(
     now: i64,
 ) -> rusqlite::Result<AggSourceRow> {
     conn.execute(
-        "UPDATE agg_sources SET name = ?1, url = ?2, user_agent = ?3, note = ?4, enabled = ?5, refresh_interval_minutes = ?6, updated_at = ?7 WHERE id = ?8",
+        "UPDATE agg_sources SET name = ?1, url = ?2, user_agent = ?3, note = ?4, enabled = ?5, refresh_interval_minutes = ?6, updated_at = ?7, pause_refresh = ?8 WHERE id = ?9",
         params![
             row.name,
             crate::secure_store::encrypt_current(&row.url),
@@ -723,6 +745,7 @@ fn update_source_conn(
             if row.enabled { 1 } else { 0 },
             row.refresh_interval_minutes,
             now,
+            if row.pause_refresh { 1 } else { 0 },
             row.id
         ],
     )?;
@@ -875,6 +898,8 @@ fn insert_profile_conn(
     region_groups: bool,
     prefix_source_name: bool,
     dedup_nodes: bool,
+    rename_nodes: bool,
+    keep_node_traits: bool,
     node_sort: &str,
     rule_config_url: &str,
     enabled: bool,
@@ -884,7 +909,7 @@ fn insert_profile_conn(
     let sort_order = next_sort_order(conn, "agg_profiles")?;
     let source_ids_json = serde_json::to_string(source_ids).unwrap_or_else(|_| "[]".into());
     conn.execute(
-        "INSERT INTO agg_profiles (name, description, token, enabled, sort_order, source_ids_json, include_keywords, exclude_keywords, region_groups, prefix_source_name, dedup_nodes, node_sort, rule_config_url, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+        "INSERT INTO agg_profiles (name, description, token, enabled, sort_order, source_ids_json, include_keywords, exclude_keywords, region_groups, prefix_source_name, dedup_nodes, node_sort, rule_config_url, created_at, updated_at, rename_nodes, keep_node_traits) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
         params![
             name,
             description,
@@ -900,7 +925,9 @@ fn insert_profile_conn(
             normalize_node_sort(node_sort),
             rule_config_url,
             now,
-            now
+            now,
+            if rename_nodes { 1 } else { 0 },
+            if keep_node_traits { 1 } else { 0 }
         ],
     )?;
     let id = conn.last_insert_rowid();
@@ -916,7 +943,7 @@ fn update_profile_conn(
     let source_ids_json =
         serde_json::to_string(&row.source_ids).unwrap_or_else(|_| "[]".into());
     conn.execute(
-        "UPDATE agg_profiles SET name = ?1, description = ?2, enabled = ?3, source_ids_json = ?4, include_keywords = ?5, exclude_keywords = ?6, region_groups = ?7, prefix_source_name = ?8, dedup_nodes = ?9, node_sort = ?10, rule_config_url = ?11, updated_at = ?12 WHERE id = ?13",
+        "UPDATE agg_profiles SET name = ?1, description = ?2, enabled = ?3, source_ids_json = ?4, include_keywords = ?5, exclude_keywords = ?6, region_groups = ?7, prefix_source_name = ?8, dedup_nodes = ?9, node_sort = ?10, rule_config_url = ?11, updated_at = ?12, rename_nodes = ?13, keep_node_traits = ?14 WHERE id = ?15",
         params![
             row.name,
             row.description,
@@ -930,6 +957,8 @@ fn update_profile_conn(
             normalize_node_sort(&row.node_sort),
             row.rule_config_url,
             now,
+            if row.rename_nodes { 1 } else { 0 },
+            if row.keep_node_traits { 1 } else { 0 },
             row.id
         ],
     )?;
@@ -1104,6 +1133,9 @@ fn truncate_error(raw: &str) -> String {
 }
 
 fn source_host_label(url: &str) -> String {
+    if url.trim() == crate::secure_store::HIDDEN_URL {
+        return String::new();
+    }
     Url::parse(url)
         .ok()
         .and_then(|parsed| parsed.host_str().map(|host| host.to_ascii_lowercase()))
@@ -1169,7 +1201,7 @@ async fn fetch_source_remote(
     let body = response
         .bytes()
         .await
-        .map_err(|err| format!("读取订阅响应失败：{err}"))?;
+        .map_err(|err| format!("读取订阅响应失败：{}", err.without_url()))?;
     if body.len() > MAX_SOURCE_BODY_BYTES {
         return Err("订阅内容过大（超过 8 MB）".into());
     }
@@ -1212,7 +1244,7 @@ async fn refresh_source_inner(
     state: &AppState,
     source: &AggSourceRow,
 ) -> Result<AggSourceRow, String> {
-    let key = (state.db.instance_id(), source.id);
+    let key = (state.db.instance_id(), source.id, source.updated_at);
     let mut rx = None;
     let tx = {
         let mut map = inflight_refreshes()
@@ -1239,24 +1271,40 @@ async fn refresh_source_inner(
         key,
         sender: tx.clone(),
     };
+    let expected_updated_at = source.updated_at;
     let now = now_ms();
     let result = match fetch_source_remote(source, &state.outbound).await {
-        Ok(fetched) => state
-            .db
-            .with_conn(|conn| {
-                save_source_success_conn(
-                    conn,
-                    source.id,
-                    now,
-                    &fetched.format,
-                    &fetched.nodes,
-                    fetched.userinfo.as_ref(),
-                )
-            })
-            .map_err(|err| format!("保存订阅结果失败：{err}")),
+        Ok(mut fetched) => {
+            enrich_node_regions(state, &mut fetched.nodes).await;
+            state
+                .db
+                .with_conn(|conn| {
+                    if let Some(current) = get_source_conn(conn, source.id)?
+                        && current.updated_at != expected_updated_at
+                    {
+                        return Ok(current);
+                    }
+                    save_source_success_conn(
+                        conn,
+                        source.id,
+                        now,
+                        &fetched.format,
+                        &fetched.nodes,
+                        fetched.userinfo.as_ref(),
+                    )
+                })
+                .map_err(|err| format!("保存订阅结果失败：{err}"))
+        }
         Err(error) => state
             .db
-            .with_conn(|conn| save_source_error_conn(conn, source.id, now, &error))
+            .with_conn(|conn| {
+                if let Some(current) = get_source_conn(conn, source.id)?
+                    && current.updated_at != expected_updated_at
+                {
+                    return Ok(current);
+                }
+                save_source_error_conn(conn, source.id, now, &error)
+            })
             .map_err(|err| format!("保存订阅状态失败：{err}")),
     };
     if let Some(sender) = guard.sender.take() {
@@ -1302,6 +1350,77 @@ fn node_passes_filters(name: &str, include: &[String], exclude: &[String]) -> bo
         return false;
     }
     true
+}
+
+/// 名称判断不出地区时优先使用刷新阶段缓存的服务器归属地（detail.sgRegion）。
+fn classify_node_region(node: &StoredNode) -> (String, String, u32) {
+    let (label, code, priority) = classify_region_full(&node.name);
+    if code != "OTHER" {
+        return (label, code, priority);
+    }
+    let Some(iso2) = node.detail.get("sgRegion").and_then(Value::as_str) else {
+        return (label, code, priority);
+    };
+    let Some(region) = crate::regions::region_by_iso2(iso2) else {
+        return (label, code, priority);
+    };
+    let region_label = AGG_REGION_GROUPS
+        .iter()
+        .find(|(code, _)| *code == region.iso2)
+        .map(|(_, label)| (*label).to_string())
+        .unwrap_or_else(|| format!("{} {}", region.flag, region.name_zh));
+    (region_label, region.iso2.clone(), region.priority)
+}
+
+/// 刷新订阅源时，仅对名称无法判断地区的节点做一次归属地查询，并把结果写回节点缓存。
+async fn enrich_node_regions(state: &AppState, nodes: &mut [StoredNode]) {
+    let settings = state.get_settings();
+    if !settings.region_policy_geo_fallback || settings.geo_mode.trim().eq_ignore_ascii_case("off") {
+        return;
+    }
+    let mut candidates: Vec<String> = Vec::new();
+    for node in nodes.iter() {
+        if classify_region_full(&node.name).1 != "OTHER" {
+            continue;
+        }
+        let server = node.server.trim();
+        if server.is_empty() || candidates.iter().any(|item| item == server) {
+            continue;
+        }
+        candidates.push(server.to_string());
+    }
+    if candidates.is_empty() {
+        return;
+    }
+    let budget = std::time::Duration::from_millis(crate::node_geo::ENRICH_TIMEOUT_MS);
+    let Ok(enrichment) = tokio::time::timeout(
+        budget,
+        state.node_geo.enrich(&candidates, &state.geo, &settings),
+    )
+    .await
+    else {
+        return;
+    };
+    for node in nodes.iter_mut() {
+        if classify_region_full(&node.name).1 != "OTHER" {
+            continue;
+        }
+        let Some(decision) = enrichment.decisions.get(node.server.trim()) else {
+            continue;
+        };
+        let Some(iso2) = decision.iso2.as_deref() else {
+            continue;
+        };
+        if crate::regions::region_by_iso2(iso2).is_none() {
+            continue;
+        }
+        if !node.detail.is_object() {
+            node.detail = Value::Object(Default::default());
+        }
+        if let Some(map) = node.detail.as_object_mut() {
+            map.insert("sgRegion".into(), Value::String(iso2.to_string()));
+        }
+    }
 }
 
 fn classify_region_full(name: &str) -> (String, String, u32) {
@@ -2089,6 +2208,84 @@ struct BuiltProfile {
     deduped_count: usize,
 }
 
+#[derive(Debug, Clone, serde::Deserialize)]
+struct NodeTraitRule {
+    label: String,
+    keywords: Vec<String>,
+}
+
+fn node_trait_rules() -> &'static [NodeTraitRule] {
+    static DATA: std::sync::OnceLock<Vec<NodeTraitRule>> = std::sync::OnceLock::new();
+    DATA.get_or_init(|| serde_json::from_str(include_str!("node_traits.json")).unwrap_or_default())
+}
+
+/// 从原始节点名提取至多两个优质关键词（按词表优先级）。
+fn node_traits(name: &str) -> Vec<&'static str> {
+    let lower = name.to_lowercase();
+    let mut hits: Vec<&'static str> = Vec::new();
+    for rule in node_trait_rules() {
+        if rule
+            .keywords
+            .iter()
+            .any(|keyword| lower.contains(&keyword.to_lowercase()))
+        {
+            hits.push(rule.label.as_str());
+        }
+    }
+    hits.truncate(2);
+    hits
+}
+
+/// 按「地区 + 地区内序号（+ 特性词）」重写节点名；同一地区的序号各自从 01 开始，重名追加 -2/-3。
+fn apply_auto_rename(entries: &mut [(Value, BuiltNodeMeta)], keep_traits: bool) {
+    if entries.is_empty() {
+        return;
+    }
+    let mut totals: HashMap<String, usize> = HashMap::new();
+    for (_, meta) in entries.iter() {
+        let region = meta.region.trim();
+        let region = if region.is_empty() { "节点" } else { region };
+        *totals.entry(region.to_string()).or_default() += 1;
+    }
+    let mut counters: HashMap<String, usize> = HashMap::new();
+    let mut used: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for (proxy, meta) in entries.iter_mut() {
+        let region = meta.region.trim();
+        let region = if region.is_empty() { "节点" } else { region };
+        let index = {
+            let counter = counters.entry(region.to_string()).or_insert(0);
+            *counter += 1;
+            *counter
+        };
+        let width = totals
+            .get(region)
+            .copied()
+            .unwrap_or(1)
+            .to_string()
+            .len()
+            .max(2);
+        let mut base = format!("{region} {index:0width$}");
+        if keep_traits {
+            let traits = node_traits(&meta.name);
+            if !traits.is_empty() {
+                base.push_str(" · ");
+                base.push_str(&traits.join(" · "));
+            }
+        }
+        let mut unique = base.clone();
+        let mut suffix = 2;
+        while used.contains(&unique) {
+            unique = format!("{base}-{suffix}");
+            suffix += 1;
+        }
+        used.insert(unique.clone());
+        meta.name = unique.clone();
+        if let Some(obj) = proxy.as_object_mut() {
+            obj.insert("name".into(), Value::String(unique));
+        }
+    }
+}
+
 fn proxy_network_label(proxy: &Value) -> String {
     proxy
         .as_object()
@@ -2217,7 +2414,7 @@ fn build_profile_from_sources<'a>(
             };
             let name = unique_node_name(&display_base, &mut used_names);
             map.insert("name".into(), Value::String(name.clone()));
-            let (region, region_code, region_priority) = classify_region_full(&node.name);
+            let (region, region_code, region_priority) = classify_node_region(node);
             let network = proxy_network_label(&proxy);
             let tls = proxy_tls_enabled(&proxy);
             let raw_uri = node
@@ -2259,6 +2456,10 @@ fn build_profile_from_sources<'a>(
             entries.sort_by_key(|a| a.1.name.to_lowercase());
         }
         _ => {}
+    }
+
+    if profile.rename_nodes {
+        apply_auto_rename(&mut entries, profile.keep_node_traits);
     }
 
     let mut region_map: HashMap<String, (u32, Vec<String>)> = HashMap::new();
@@ -3031,6 +3232,7 @@ fn source_view(row: &AggSourceRow) -> Value {
         "userAgent": row.user_agent,
         "note": row.note,
         "enabled": row.enabled,
+        "pauseRefresh": row.pause_refresh,
         "sortOrder": row.sort_order,
         "lastFetchAt": row.last_fetch_at,
         "lastStatus": row.last_status,
@@ -3116,6 +3318,8 @@ fn profile_view(
         "regionGroups": profile.region_groups,
         "prefixSourceName": profile.prefix_source_name,
         "dedupNodes": profile.dedup_nodes,
+        "renameNodes": profile.rename_nodes,
+        "keepNodeTraits": profile.keep_node_traits,
         "nodeSort": profile.node_sort,
         "ruleConfigUrl": profile.rule_config_url,
         "nodeCount": summary.node_count,
@@ -3346,6 +3550,8 @@ pub struct SourceInput {
     pub user_agent: Option<String>,
     pub note: Option<String>,
     pub enabled: Option<bool>,
+    #[serde(default)]
+    pub pause_refresh: Option<bool>,
     pub refresh_interval_minutes: Option<i64>,
     #[serde(default)]
     pub skip_fetch: Option<bool>,
@@ -3374,6 +3580,10 @@ pub struct ProfileInput {
     pub region_groups: Option<bool>,
     pub prefix_source_name: Option<bool>,
     pub dedup_nodes: Option<bool>,
+    #[serde(default)]
+    pub rename_nodes: Option<bool>,
+    #[serde(default)]
+    pub keep_node_traits: Option<bool>,
     pub node_sort: Option<String>,
     pub rule_config_url: Option<String>,
     pub enabled: Option<bool>,
@@ -3507,6 +3717,7 @@ pub async fn create_source_handler(
     };
     let note = sanitize_note(input.note.as_deref());
     let enabled = input.enabled.unwrap_or(true);
+    let pause_refresh = input.pause_refresh.unwrap_or(false);
     let refresh_interval_minutes =
         match normalize_source_refresh_minutes(input.refresh_interval_minutes, 0) {
             Ok(value) => value,
@@ -3521,6 +3732,7 @@ pub async fn create_source_handler(
             &user_agent,
             &note,
             enabled,
+            pause_refresh,
             refresh_interval_minutes,
             now,
         )
@@ -3617,6 +3829,7 @@ pub async fn update_source_handler(
         Err(message) => return api_error(StatusCode::BAD_REQUEST, &message),
     }
     next.enabled = input.enabled.unwrap_or(current.enabled);
+    next.pause_refresh = input.pause_refresh.unwrap_or(current.pause_refresh);
     let now = now_ms();
     let updated = match state.db.with_conn(|conn| {
         if url_changed {
@@ -3693,6 +3906,9 @@ pub async fn refresh_source_handler(
         Ok(None) => return api_error(StatusCode::NOT_FOUND, "订阅源不存在"),
         Err(err) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
     };
+    if source.pause_refresh {
+        return api_error(StatusCode::CONFLICT, "该订阅源已暂停更新，请先在编辑中恢复更新");
+    }
     match refresh_source_inner(&state, &source).await {
         Ok(row) => {
             crate::admin::audit(
@@ -3804,14 +4020,22 @@ pub async fn refresh_all_sources_handler(
         Ok(items) => items,
         Err(err) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
     };
+    let mut skipped = 0usize;
     let targets: Vec<AggSourceRow> = sources
         .into_iter()
         .filter(|source| {
-            if let Some(ids) = &filter_ids {
-                ids.contains(&source.id) && source.enabled
-            } else {
-                source.enabled
+            let in_scope = filter_ids
+                .as_ref()
+                .map(|ids| ids.contains(&source.id))
+                .unwrap_or(true);
+            if !in_scope || !source.enabled {
+                return false;
             }
+            if source.pause_refresh {
+                skipped += 1;
+                return false;
+            }
+            true
         })
         .collect();
     let sem = Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_REFRESHES));
@@ -3855,6 +4079,7 @@ pub async fn refresh_all_sources_handler(
         "ok": true,
         "refreshed": refreshed,
         "failed": failed,
+        "skipped": skipped,
         "items": items.iter().map(source_view).collect::<Vec<_>>(),
     }))
     .into_response()
@@ -3978,6 +4203,8 @@ pub async fn preview_profile_handler(
         region_groups: input.region_groups.unwrap_or(true),
         prefix_source_name: input.prefix_source_name.unwrap_or(false),
         dedup_nodes: input.dedup_nodes.unwrap_or(false),
+        rename_nodes: input.rename_nodes.unwrap_or(false),
+        keep_node_traits: input.keep_node_traits.unwrap_or(true),
         node_sort: normalize_node_sort(input.node_sort.as_deref().unwrap_or("default")).to_string(),
         rule_config_url: String::new(),
         last_access_at: None,
@@ -4074,6 +4301,8 @@ pub async fn create_profile_handler(
     let region_groups = input.region_groups.unwrap_or(true);
     let prefix_source_name = input.prefix_source_name.unwrap_or(false);
     let dedup_nodes = input.dedup_nodes.unwrap_or(false);
+    let rename_nodes = input.rename_nodes.unwrap_or(false);
+    let keep_node_traits = input.keep_node_traits.unwrap_or(true);
     let node_sort = normalize_node_sort(input.node_sort.as_deref().unwrap_or("default"));
     let rule_config_url = match sanitize_rule_config_url(input.rule_config_url.as_deref()) {
         Ok(value) => value,
@@ -4092,6 +4321,8 @@ pub async fn create_profile_handler(
             region_groups,
             prefix_source_name,
             dedup_nodes,
+            rename_nodes,
+            keep_node_traits,
             node_sort,
             &rule_config_url,
             enabled,
@@ -4168,6 +4399,12 @@ pub async fn update_profile_handler(
     }
     if let Some(dedup_nodes) = input.dedup_nodes {
         next.dedup_nodes = dedup_nodes;
+    }
+    if let Some(rename_nodes) = input.rename_nodes {
+        next.rename_nodes = rename_nodes;
+    }
+    if let Some(keep_node_traits) = input.keep_node_traits {
+        next.keep_node_traits = keep_node_traits;
     }
     if let Some(node_sort) = input.node_sort.as_deref() {
         next.node_sort = normalize_node_sort(node_sort).to_string();
@@ -4436,22 +4673,18 @@ pub fn serve_profile_by_token_logged(
     else {
         return Ok(None);
     };
-    let skip_internal_subconverter =
-        via == "direct" && user_agent.to_ascii_lowercase().contains("subconverter");
-    if !skip_internal_subconverter {
-        let log = AggAccessLogInput {
-            client_ip,
-            user_agent,
-            format: format.as_str(),
-            via,
-            short_code,
-            rule_url,
-            node_count: prepared.output.node_count,
-            status: 200,
-            ts: now,
-        };
-        record_profile_access_by_id(db, prepared.profile_id, log)?;
-    }
+    let log = AggAccessLogInput {
+        client_ip,
+        user_agent,
+        format: format.as_str(),
+        via,
+        short_code,
+        rule_url,
+        node_count: prepared.output.node_count,
+        status: 200,
+        ts: now,
+    };
+    record_profile_access_by_id(db, prepared.profile_id, log)?;
     Ok(Some(prepared.output))
 }
 
@@ -4845,7 +5078,11 @@ pub fn spawn_refresh_task(state: AppState) -> tokio::task::JoinHandle<()> {
             };
             let due_sources: Vec<AggSourceRow> = sources
                 .into_iter()
-                .filter(|source| source.enabled && source_refresh_due(source, default_minutes, now))
+                .filter(|source| {
+                    source.enabled
+                        && !source.pause_refresh
+                        && source_refresh_due(source, default_minutes, now)
+                })
                 .collect();
             if due_sources.is_empty() {
                 continue;
@@ -4877,6 +5114,7 @@ mod tests {
             user_agent: String::new(),
             note: String::new(),
             enabled: true,
+            pause_refresh: false,
             sort_order: 1,
             last_fetch_at: Some(1),
             last_status: "ok".into(),
@@ -4967,6 +5205,8 @@ mod tests {
             region_groups: true,
             prefix_source_name: false,
             dedup_nodes: false,
+            rename_nodes: false,
+            keep_node_traits: true,
             node_sort: "default".into(),
             rule_config_url: String::new(),
             last_access_at: None,
@@ -4981,7 +5221,7 @@ mod tests {
         let db = GuardDatabase::open(":memory:").unwrap();
         let source = db
             .with_conn(|conn| {
-                insert_source_conn(conn, "机场A", "https://example.com/sub", "", "", true, 0, 1)
+                insert_source_conn(conn, "机场A", "https://example.com/sub", "", "", true, false, 0, 1)
             })
             .unwrap();
         let nodes = vec![clash_node("香港 01"), clash_node("日本 01")];
@@ -4991,7 +5231,7 @@ mod tests {
         .unwrap();
         let profile = db
             .with_conn(|conn| {
-                insert_profile_conn(conn, "分组", "", &[source.id], "", "", true, false, false, "default", "", true, 3)
+                insert_profile_conn(conn, "分组", "", &[source.id], "", "", true, false, false, false, true, "default", "", true, 3)
             })
             .unwrap();
         let first = serve_profile_by_token(&db, &profile.token, 10).unwrap().unwrap();
@@ -5155,10 +5395,10 @@ Connection: close
     fn stores_and_resets_profile_tokens_in_memory_db() {
         let db = GuardDatabase::open(":memory:").unwrap();
         let source = db
-            .with_conn(|conn| insert_source_conn(conn, "机场A", "https://example.com/sub", "", "", true, 0, 1))
+            .with_conn(|conn| insert_source_conn(conn, "机场A", "https://example.com/sub", "", "", true, false, 0, 1))
             .unwrap();
         let profile = db
-            .with_conn(|conn| insert_profile_conn(conn, "分组", "", &[source.id], "", "", true, false, false, "default", "", true, 1))
+            .with_conn(|conn| insert_profile_conn(conn, "分组", "", &[source.id], "", "", true, false, false, false, true, "default", "", true, 1))
             .unwrap();
         assert!(valid_token(&profile.token));
         assert_eq!(profile.token.len(), TOKEN_LEN);
@@ -5278,6 +5518,40 @@ Connection: close
         assert!(outbounds.iter().any(|o| o["type"] == "selector" && o["tag"] == "🇭🇰 香港"));
         assert!(outbounds.iter().any(|o| o["type"] == "urltest" && o["tag"] == "⚡ 自动选择"));
         assert!(outbounds.iter().any(|o| o["type"] == "direct" && o["tag"] == "direct"));
+    }
+
+    #[test]
+    fn auto_rename_uses_region_index_and_traits() {
+        let mut geo_node = clash_node("匿名节点");
+        geo_node.detail["sgRegion"] = json!("JP");
+        let source = source_with_nodes(
+            1,
+            "机场A",
+            vec![
+                clash_node("🇭🇰 HK-01 家宽 0.5x 某某机场"),
+                clash_node("🇭🇰 香港 IEPL 高速 02"),
+                clash_node("无法识别 region 节点"),
+                geo_node,
+            ],
+        );
+        let mut profile = profile_for(vec![1]);
+        profile.rename_nodes = true;
+        profile.keep_node_traits = true;
+        let built = build_profile(&profile, &[source]);
+        let names: Vec<&str> = built.proxies.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names.len(), 4);
+        assert!(names.iter().any(|name| name.contains("日本")));
+        let unique: std::collections::HashSet<&&str> = names.iter().collect();
+        assert_eq!(unique.len(), names.len());
+        assert!(names.iter().any(|name| name.contains("香港 01")));
+        assert!(names.iter().any(|name| name.contains("香港 02")));
+        assert!(names.iter().any(|name| name.contains("日本 01")));
+        assert!(names.iter().any(|name| name.contains("家宽")));
+        assert!(names.iter().any(|name| name.contains("专线") && name.contains("高速")));
+        assert!(names.iter().all(|name| !name.contains("机场") && !name.contains("0.5x")));
+
+        assert_eq!(node_traits("家宽 高速 优选"), vec!["家宽", "高速"]);
+        assert!(node_traits("普通线路").is_empty());
     }
 
     #[test]

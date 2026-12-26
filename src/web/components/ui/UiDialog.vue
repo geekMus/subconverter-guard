@@ -11,8 +11,9 @@ const props = withDefaults(
     description?: string;
     size?: "sm" | "md" | "lg" | "xl";
     fullscreen?: boolean;
+    fillHeight?: boolean;
   }>(),
-  { size: "md", fullscreen: false },
+  { size: "md", fullscreen: false, fillHeight: false },
 );
 
 const emit = defineEmits<{
@@ -52,7 +53,7 @@ watch(
     role="dialog"
     aria-modal="true"
     :aria-labelledby="titleId"
-    class="st-el-dialog"
+    :class="['st-el-dialog', { 'st-el-dialog--fill': fillHeight }]"
     modal-class="st-el-overlay"
     @update:model-value="emit('update:open', $event)"
     @closed="emit('closed')"
@@ -78,7 +79,11 @@ watch(
         </div>
       </header>
     </template>
-    <UiScrollArea class="st-dialog-body" axis="y">
+    <UiScrollArea
+      class="st-dialog-body"
+      :class="{ 'st-dialog-body--fill': fillHeight }"
+      axis="y"
+    >
       <slot />
     </UiScrollArea>
     <template v-if="$slots.footer" #footer>

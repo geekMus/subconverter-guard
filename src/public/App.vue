@@ -42,7 +42,7 @@ import {
 } from "vue";
 import type { ComponentPublicInstance } from "vue";
 import { isCustomProtocolUrl, watchClientImportFallback } from "@shared/clientImport";
-import { tagStyle } from "../shared/remoteConfig";
+import { internalRuleId, tagStyle } from "../shared/remoteConfig";
 import type {
   AnnouncementLevel,
   PublicAnnouncement,
@@ -185,7 +185,6 @@ const shortUrl = ref("");
 const shortPath = ref("");
 const shortExpiresAt = ref<number | null>(null);
 const shortTtlDays = ref<number | null>(null);
-const shortError = ref("");
 const creatingShort = ref(false);
 const { isCopied, markCopied, clearCopyFeedback } = useCopyFeedback();
 const parseOpen = ref(false);
@@ -901,6 +900,18 @@ function closeParse() {
 function confirmParse() {
   try {
     const next = parseSubPath(parseInput.value);
+    const parsedInternalId = internalRuleId(next.remoteConfig);
+    if (parsedInternalId) {
+      for (const group of remoteConfigGroups.value) {
+        const matched = group.options.find(
+          (option) => internalRuleId(option.value) === parsedInternalId,
+        );
+        if (matched) {
+          next.remoteConfig = matched.value;
+          break;
+        }
+      }
+    }
     if (!next.remoteConfig.trim() && defaultRemoteConfig.value) {
       next.remoteConfig = defaultRemoteConfig.value;
     }
@@ -1445,7 +1456,7 @@ onMounted(async () => {
                           </template>
                           <el-option
                             v-if="remoteConfigCustom"
-                            :label="remoteConfigCustom"
+                            :label="internalRuleId(remoteConfigCustom) ? `rule:${internalRuleId(remoteConfigCustom)}` : remoteConfigCustom"
                             :value="remoteConfigCustom"
                           />
                           <el-option-group

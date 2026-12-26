@@ -18,6 +18,7 @@ import {
   BUILTIN_GROUP_TARGETS,
   GROUP_KIND_OPTIONS,
   createEmptyGroup,
+  serializeGroupRaw,
 } from "./ruleStudio";
 import { moveItemForPreview, useSortableDrag } from "../../composables/useSortableDrag";
 import UiButton from "../ui/UiButton.vue";
@@ -227,9 +228,9 @@ function openEditDialog(group: RuleGroupSpec) {
   form.kind = group.kind || "select";
   form.members = [...(group.members ?? [])];
   form.testUrl = group.testUrl || "";
-  form.interval = group.interval ? String(group.interval) : "";
-  form.timeout = group.timeout ? String(group.timeout) : "";
-  form.tolerance = group.tolerance ? String(group.tolerance) : "";
+  form.interval = group.interval != null ? String(group.interval) : "";
+  form.timeout = group.timeout != null ? String(group.timeout) : "";
+  form.tolerance = group.tolerance != null ? String(group.tolerance) : "";
   dialogOpen.value = true;
 }
 
@@ -258,6 +259,14 @@ function parseOptionalInt(raw: string): number | null {
   return Math.round(num);
 }
 
+function parseOptionalNonNegativeInt(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const num = Number(trimmed);
+  if (!Number.isFinite(num) || num < 0) return null;
+  return Math.round(num);
+}
+
 function saveGroup() {
   const name = form.name.trim();
   if (!name) {
@@ -279,9 +288,10 @@ function saveGroup() {
     testUrl: needsTest ? form.testUrl.trim() || "http://www.gstatic.com/generate_204" : "",
     interval: needsTest ? parseOptionalInt(form.interval) ?? 300 : null,
     timeout: needsTest ? parseOptionalInt(form.timeout) : null,
-    tolerance: form.kind === "url-test" ? parseOptionalInt(form.tolerance) : null,
+    tolerance: form.kind === "url-test" ? parseOptionalNonNegativeInt(form.tolerance) : null,
     raw: "",
   };
+  group.raw = serializeGroupRaw(group);
   if (editingOriginalName.value === null) {
     emit("createGroup", group);
   } else {
@@ -547,9 +557,9 @@ function selectFilter(key: GroupFilterKey) {
             <label class="st-label">{{ t("容差（毫秒）") }}</label>
             <el-input v-model="form.tolerance" class="mono" :aria-label="t('容差（毫秒）')" placeholder="50" />
           </div>
-          <div v-else>
-            <label class="st-label">{{ t("超时（毫秒）") }}</label>
-            <el-input v-model="form.timeout" class="mono" :aria-label="t('超时（毫秒）')" placeholder="5000" />
+          <div>
+            <label class="st-label">{{ t("测速超时（秒）") }}</label>
+            <el-input v-model="form.timeout" class="mono" :aria-label="t('测速超时（秒）')" placeholder="5" />
           </div>
         </div>
       </div>

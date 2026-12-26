@@ -35,7 +35,7 @@ use crate::short_links::{
     normalize_lookup_code, normalize_short_link_target, own_gateway_authorities,
     split_target_path,
 };
-use crate::upstream::{BackendPool, build_pool_from_records, probe_backend};
+use crate::upstream::{BackendPool, build_pool_from_records_with_store, probe_backend};
 
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -153,10 +153,12 @@ impl AppState {
         let routing = db.load_routing(&default_routing);
         crate::converters::retire_legacy_process_instances(&config, &db);
         let records = db.list_backends()?;
-        let pool = Arc::new(build_pool_from_records(
+        let store = db.secure_store();
+        let pool = Arc::new(build_pool_from_records_with_store(
             records,
             routing,
             config.secret_key.as_deref(),
+            Some(&store),
             Some(alerts.clone()),
         ));
 
@@ -270,9 +272,27 @@ impl AppState {
             .unwrap_or(false)
     }
 
+    pub(crate) fn encrypt_secret(&self, plain: &str) -> String {
+        let store = self.db.secure_store();
+        crate::upstream::encrypt_token_with_store(
+            plain,
+            self.config.secret_key.as_deref(),
+            Some(&store),
+        )
+    }
+
+    pub(crate) fn decrypt_secret(&self, stored: &str) -> String {
+        let store = self.db.secure_store();
+        crate::upstream::decrypt_token_with_store(
+            stored,
+            self.config.secret_key.as_deref(),
+            Some(&store),
+        )
+    }
+
     pub fn load_totp_secret(&self) -> Option<String> {
         let stored = self.db.get_app_setting("adminTotpSecret")?;
-        let secret = crate::upstream::decrypt_token(&stored, self.config.secret_key.as_deref());
+        let secret = self.decrypt_secret(&stored);
         (!secret.is_empty()).then_some(secret)
     }
 
@@ -281,7 +301,7 @@ impl AppState {
     }
 
     pub fn save_totp_secret(&self, secret_hex: &str) -> rusqlite::Result<()> {
-        let stored = crate::upstream::encrypt_token(secret_hex, self.config.secret_key.as_deref());
+        let stored = self.encrypt_secret(secret_hex);
         self.db.set_app_setting("adminTotpSecret", &stored)
     }
 
@@ -307,7 +327,14 @@ impl AppState {
         let Some(secret) = self.load_totp_secret() else {
             return false;
         };
-        crate::auth::verify_totp_code(&secret, code, (crate::db::now_ms() / 1000) as u64)
+        let Some(step) = crate::auth::verify_totp_code_step(
+            &secret,
+            code,
+            (crate::db::now_ms() / 1000) as u64,
+        ) else {
+            return false;
+        };
+        self.sessions.accept_totp_step(step)
     }
 
     pub fn update_admin_password(&self, new_password: &str) -> Result<(), String> {
@@ -529,7 +556,8 @@ async fn dev_public_proxy_response(
                 .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
                 .header(header::CACHE_CONTROL, "no-store")
                 .body(Body::from(format!(
-                    "Public dev server unavailable at {dev_origin}: {err}"
+                    "Public dev server unavailable: {}",
+                    err.without_url()
                 )))
                 .unwrap();
         }
@@ -1744,9 +1772,12 @@ async fn create_public_short_link(
         return public_error_response(&Method::POST, &headers, StatusCode::NOT_FOUND, &state);
     }
     if let Ok(normalized) = normalize_short_link_target(&input.target_path) {
+        let peer_trusted_proxy =
+            settings.trust_proxy && state.get_trusted_proxies().contains(addr.ip());
         let own = own_gateway_authorities(
             &headers,
             &settings,
+            peer_trusted_proxy,
             Some(&state.config.host),
             Some(state.config.port),
         );
@@ -1899,6 +1930,25 @@ async fn public_fallback_handler(
                 .iter()
                 .find(|rule| rule.id == id && rule.status == "published")
             {
+                let in_public_configs = settings.remote_configs.iter().any(|item| {
+                    item.dynamic_rule_id.as_deref() == Some(rule.id.as_str())
+                        || crate::rule_center::dynamic_rule_id_from_config_url(&item.url).as_deref()
+                            == Some(rule.id.as_str())
+                });
+                let in_agg_profile = if !in_public_configs {
+                    crate::aggregation::list_profiles(&state.db).ok().is_some_and(|profiles| {
+                        profiles.iter().any(|p| {
+                            crate::rule_center::dynamic_rule_id_from_config_url(&p.rule_config_url)
+                                .as_deref()
+                                == Some(rule.id.as_str())
+                        })
+                    })
+                } else {
+                    false
+                };
+                if !in_public_configs && !in_agg_profile {
+                    return public_error_response(&method, &headers, StatusCode::NOT_FOUND, &state);
+                }
                 let etag = crate::rule_center::rule_ini_etag(rule);
                 let not_modified = headers
                     .get(header::IF_NONE_MATCH)
@@ -2022,6 +2072,8 @@ async fn public_fallback_handler(
         };
         let (target_path, target_query) = split_target_path(&link.target_path);
         let client_ip = public_client_ip(&state, &settings, &headers, addr);
+        let peer_trusted_proxy =
+            settings.trust_proxy && state.get_trusted_proxies().contains(addr.ip());
         if let Some(raw_token) = target_path.strip_prefix("/agg/") {
             if !settings.public_aggregation_enabled
                 || raw_token.is_empty()
@@ -2038,6 +2090,7 @@ async fn public_fallback_handler(
                 target_query,
                 &headers,
                 client_ip,
+                peer_trusted_proxy,
                 "short_link",
                 Some(&code),
             )
@@ -2058,6 +2111,7 @@ async fn public_fallback_handler(
             &headers,
             Vec::new(),
             client_ip,
+            peer_trusted_proxy,
         )
         .await;
     }
@@ -2074,6 +2128,8 @@ async fn public_fallback_handler(
         }
         let settings = state.get_settings();
         let client_ip = public_client_ip(&state, &settings, &headers, addr);
+        let peer_trusted_proxy =
+            settings.trust_proxy && state.get_trusted_proxies().contains(addr.ip());
         return handle_agg_public_request(
             &state,
             method,
@@ -2083,6 +2139,7 @@ async fn public_fallback_handler(
             "",
             &headers,
             client_ip,
+            peer_trusted_proxy,
             "direct",
             None,
         )
@@ -2105,6 +2162,8 @@ async fn public_fallback_handler(
         }
         let settings = state.get_settings();
         let client_ip = public_client_ip(&state, &settings, &headers, addr);
+        let peer_trusted_proxy =
+            settings.trust_proxy && state.get_trusted_proxies().contains(addr.ip());
         // Guarded public endpoints are read-only (GET/HEAD); never buffer client bodies.
         return handle_guarded_proxy(
             &state,
@@ -2114,6 +2173,7 @@ async fn public_fallback_handler(
             &headers,
             Vec::new(),
             client_ip,
+            peer_trusted_proxy,
         )
         .await;
     }
@@ -2292,10 +2352,15 @@ async fn handle_agg_public_request(
     target_query: &str,
     headers: &HeaderMap,
     client_ip: String,
+    peer_trusted_proxy: bool,
     base_via: &str,
     short_code: Option<&str>,
 ) -> Response {
     let settings = state.get_settings();
+    let user_agent = headers
+        .get(header::USER_AGENT)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("");
     let default_name = crate::naming::render(
         &settings.default_subscription_name,
         &settings.brand_name,
@@ -2342,6 +2407,41 @@ async fn handle_agg_public_request(
         profile_rule_url
     };
 
+    // Enforce IP/CIDR/UA blacklist and rate limits uniformly on both raw and converted /agg requests.
+    let guard_parsed = crate::parser::ParsedSubRequest {
+        target: explicit_target.clone().unwrap_or_default(),
+        config_url: crate::proxy::sanitize_public_rule_url(&effective_rule),
+        sub_urls: Vec::new(),
+        sub_domains: Vec::new(),
+        sub_ids: Vec::new(),
+    };
+    let decision = state
+        .guard
+        .evaluate(&client_ip, user_agent, &guard_parsed, &settings);
+    if !decision.allowed {
+        match decision.action {
+            crate::models::RequestAction::Ratelimit => {
+                state
+                    .metrics
+                    .ratelimited_total
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+            _ => {
+                state
+                    .metrics
+                    .blocked_total
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+        return Response::builder()
+            .status(StatusCode::from_u16(decision.status_code).unwrap_or(StatusCode::FORBIDDEN))
+            .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+            .header(header::CACHE_CONTROL, "no-store")
+            .header("x-subgate-action", decision.action.as_str())
+            .body(Body::from(decision.message))
+            .unwrap();
+    }
+
     if !effective_rule.is_empty() && settings.public_convert_enabled {
         let prepared = match crate::aggregation::prepare_profile_by_token(
             &state.db,
@@ -2375,6 +2475,7 @@ async fn handle_agg_public_request(
             origin_query,
             headers,
             client_ip,
+            peer_trusted_proxy,
             prepared,
             explicit_target.as_deref(),
             &effective_rule,
@@ -5637,16 +5738,35 @@ mod tests {
         assert!(setup["otpauthUri"].as_str().unwrap().starts_with("otpauth://totp/"));
         assert!(!setup["secret"].as_str().unwrap().is_empty());
         let secret_hex = state.pending_totp_secret().expect("pending TOTP secret");
-        let code = crate::auth::totp_code(&secret_hex, (crate::db::now_ms() / 1000) as u64)
-            .expect("TOTP code");
+        let base_secs = (crate::db::now_ms() / 1000) as u64;
+        let enable_code =
+            crate::auth::totp_code(&secret_hex, base_secs.saturating_sub(30)).expect("TOTP code");
         let enabled = client
             .post(format!("{admin_base}/api/admin/security/totp/enable"))
             .bearer_auth("test-admin-secret")
-            .json(&json!({ "code": code }))
+            .json(&json!({ "code": enable_code }))
             .send()
             .await
             .unwrap();
         assert_eq!(enabled.status(), StatusCode::OK);
+
+        // Password-as-Bearer must be rejected while TOTP is enabled.
+        let bearer_blocked = client
+            .get(format!("{admin_base}/api/admin/security/totp"))
+            .bearer_auth("test-admin-secret")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(bearer_blocked.status(), StatusCode::UNAUTHORIZED);
+
+        // Replaying the enable TOTP step must be rejected.
+        let replay = client
+            .post(format!("{admin_base}/api/admin/login"))
+            .json(&json!({ "password": "test-admin-secret", "totp": enable_code }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(replay.status(), StatusCode::UNAUTHORIZED);
 
         let missing = client
             .post(format!("{admin_base}/api/admin/login"))
@@ -5658,8 +5778,7 @@ mod tests {
         let missing_json: serde_json::Value = missing.json().await.unwrap();
         assert_eq!(missing_json["totpRequired"], true);
 
-        let current_code =
-            crate::auth::totp_code(&secret_hex, (crate::db::now_ms() / 1000) as u64).unwrap();
+        let current_code = crate::auth::totp_code(&secret_hex, base_secs).unwrap();
         let login_ok = client
             .post(format!("{admin_base}/api/admin/login"))
             .json(&json!({ "password": "test-admin-secret", "totp": current_code }))
@@ -5667,12 +5786,18 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(login_ok.status(), StatusCode::OK);
+        let session_cookie = login_ok
+            .headers()
+            .get(reqwest::header::SET_COOKIE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.split(';').next())
+            .expect("session cookie")
+            .to_string();
 
-        let disable_code =
-            crate::auth::totp_code(&secret_hex, (crate::db::now_ms() / 1000) as u64).unwrap();
+        let disable_code = crate::auth::totp_code(&secret_hex, base_secs + 30).unwrap();
         let disabled = client
             .post(format!("{admin_base}/api/admin/security/totp/disable"))
-            .bearer_auth("test-admin-secret")
+            .header(reqwest::header::COOKIE, &session_cookie)
             .json(&json!({ "currentPassword": "test-admin-secret", "code": disable_code }))
             .send()
             .await
@@ -5680,7 +5805,7 @@ mod tests {
         assert_eq!(disabled.status(), StatusCode::OK);
         let status_after: serde_json::Value = client
             .get(format!("{admin_base}/api/admin/security/totp"))
-            .bearer_auth("test-admin-secret")
+            .header(reqwest::header::COOKIE, &session_cookie)
             .send()
             .await
             .unwrap()
@@ -6836,7 +6961,7 @@ mod tests {
     }
 
     fn seed_test_backend(state: &AppState, name: &str, url: &str, token: &str) -> i64 {
-        let encrypted = crate::upstream::encrypt_token(token, state.config.secret_key.as_deref());
+        let encrypted = state.encrypt_secret(token);
         let record = state
             .db
             .insert_backend(name, url, &encrypted, 1, true, false, None, "", "manual")
@@ -7922,7 +8047,7 @@ rules:
         assert_eq!(custom_group["options"][0]["dynamic"], true);
         assert_eq!(
             custom_group["options"][0]["value"],
-            format!("https://rules.subgate.invalid/__sg/rules/{rule_id}.ini")
+            format!("/__sg/rules/{rule_id}.ini")
         );
 
         let route = format!("/__sg/rules/{rule_id}.ini");

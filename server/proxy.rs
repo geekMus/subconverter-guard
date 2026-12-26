@@ -146,31 +146,120 @@ pub(crate) fn is_loopback_origin(origin: &str) -> bool {
         || lower.starts_with("127.")
 }
 
-pub(crate) fn resolve_service_callback_origin(
+pub(crate) fn is_trusted_callback_origin(
+    origin: &str,
+    state: &AppState,
+    settings: &crate::models::RuntimeSettings,
+    peer_trusted_proxy: bool,
+) -> bool {
+    let Ok(parsed) = url::Url::parse(origin) else {
+        return false;
+    };
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return false;
+    }
+    let Some(host) = parsed.host_str() else {
+        return false;
+    };
+    let lower_host = host.trim_matches(['[', ']']).to_ascii_lowercase();
+    if matches!(
+        lower_host.as_str(),
+        "metadata.google.internal"
+            | "metadata.goog"
+            | "metadata"
+            | "instance-data"
+            | "instance-data.ec2.internal"
+            | "metadata.azure.internal"
+    ) {
+        return false;
+    }
+    if let Ok(ip) = lower_host.parse::<std::net::IpAddr>() {
+        let blocked_always = match ip {
+            std::net::IpAddr::V4(v4) => {
+                v4.is_link_local()
+                    || v4.is_unspecified()
+                    || v4.is_multicast()
+                    || v4.is_broadcast()
+                    || v4 == std::net::Ipv4Addr::new(100, 100, 100, 200)
+            }
+            std::net::IpAddr::V6(v6) => {
+                v6.is_unicast_link_local()
+                    || v6.is_unspecified()
+                    || v6.is_multicast()
+                    || v6 == std::net::Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254)
+            }
+        };
+        if blocked_always {
+            return false;
+        }
+    }
+    let matches_base = |raw: &str| {
+        extract_url_origin(raw)
+            .and_then(|o| url::Url::parse(&o).ok())
+            .is_some_and(|base| {
+                base.host_str()
+                    .is_some_and(|bh| bh.eq_ignore_ascii_case(host))
+                    && base.port_or_known_default() == parsed.port_or_known_default()
+            })
+    };
+    if matches_base(&settings.node_mask_public_base_url)
+        || matches_base(&settings.public_base_url)
+        || matches_base(&settings.short_link_public_base_url)
+    {
+        return true;
+    }
+    if is_loopback_origin(origin) {
+        let port = parsed.port_or_known_default().unwrap_or(0);
+        return state.config.port == 0 || port == state.config.port;
+    }
+    if !peer_trusted_proxy {
+        return false;
+    }
+    if let Ok(ip) = lower_host.parse::<std::net::IpAddr>() {
+        let is_private_literal = match ip {
+            std::net::IpAddr::V4(v4) => v4.is_private() || v4.is_loopback(),
+            std::net::IpAddr::V6(v6) => v6.is_unique_local() || v6.is_loopback(),
+        };
+        if is_private_literal {
+            return false;
+        }
+    }
+    true
+}
+
+pub(crate) fn resolve_service_callback_origin_for_peer(
     state: &AppState,
     settings: &crate::models::RuntimeSettings,
     headers: &HeaderMap,
+    peer_trusted_proxy: bool,
 ) -> String {
     let explicit = settings.node_mask_public_base_url.trim().trim_end_matches('/');
     if !explicit.is_empty() {
         return explicit.to_string();
     }
-    let req_url = build_request_url(headers, "/", "", settings.trust_proxy);
-    if let Some(origin) = extract_url_origin(&req_url) {
+    let req_url = build_request_url(headers, "/", "", peer_trusted_proxy);
+    if let Some(origin) = extract_url_origin(&req_url)
+        && is_trusted_callback_origin(&origin, state, settings, peer_trusted_proxy)
+    {
         return origin;
     }
     format!("http://127.0.0.1:{}", state.config.port)
 }
 
 /// Reconstruct the client-facing request URL for audit logs. Forwarded headers
-/// are only trusted when reverse-proxy IP passthrough is enabled.
-fn build_request_url(headers: &HeaderMap, path: &str, query_raw: &str, trust_proxy: bool) -> String {
-    let host = if trust_proxy {
+/// are only trusted when the TCP peer is a configured trusted reverse proxy.
+fn build_request_url(
+    headers: &HeaderMap,
+    path: &str,
+    query_raw: &str,
+    trust_forwarded: bool,
+) -> String {
+    let host = if trust_forwarded {
         header_first_token(headers, "x-forwarded-host").or_else(|| header_first_token(headers, "host"))
     } else {
         header_first_token(headers, "host")
     };
-    let scheme = if trust_proxy {
+    let scheme = if trust_forwarded {
         header_first_token(headers, "x-forwarded-proto")
             .filter(|value| value.eq_ignore_ascii_case("http") || value.eq_ignore_ascii_case("https"))
             .map(|value| if value.eq_ignore_ascii_case("https") { "https" } else { "http" })
@@ -395,22 +484,43 @@ fn write_log(state: &AppState, meta: &RequestMeta<'_>, details: LogDetails) {
     } else {
         details.attempts.len() as i64
     };
-    let confirmed = confirmed_subscription_fields(
-        details.response_kind.as_deref(),
-        meta.parsed,
-        details.userinfo,
-        details.node_count,
-    );
+    let confirmed = {
+        let mut c = confirmed_subscription_fields(
+            details.response_kind.as_deref(),
+            meta.parsed,
+            details.userinfo,
+            details.node_count,
+        );
+        // Never persist ephemeral internal callback URLs (/__sg/f/<token>) into logs or analytics.
+        let before_len = c.sub_urls.len();
+        c.sub_urls.retain(|u| !is_internal_callback_url(u));
+        if c.sub_urls.len() != before_len {
+            c.sub_domains.clear();
+            c.sub_ids.clear();
+            for u in &c.sub_urls {
+                if let Ok(parsed_url) = url::Url::parse(u)
+                    && let Some(host) = parsed_url.host_str()
+                {
+                    let h = host.trim_end_matches('.').to_ascii_lowercase();
+                    if !c.sub_domains.contains(&h) {
+                        c.sub_domains.push(h);
+                    }
+                }
+            }
+        }
+        c
+    };
+    let sanitized_config_url = sanitize_public_rule_url(&meta.parsed.config_url);
     if let Ok(log) = state.db.insert_log(NewRequestLog {
         ts: meta.ts,
         client_ip: meta.client_ip.to_string(),
         user_agent: meta.user_agent.to_string(),
         method: meta.method.to_string(),
         path: meta.origin_path.to_string(),
-        query_raw: meta.origin_query.to_string(),
-        request_url: meta.request_url.to_string(),
+        query_raw: public_log_query(meta.origin_query),
+        request_url: public_log_url(meta.request_url),
         target: meta.parsed.target.clone(),
-        config_url: meta.parsed.config_url.clone(),
+        config_url: sanitized_config_url.clone(),
         sub_urls: confirmed.sub_urls,
         sub_domains: confirmed.sub_domains,
         sub_ids: confirmed.sub_ids,
@@ -433,13 +543,16 @@ fn write_log(state: &AppState, meta: &RequestMeta<'_>, details: LogDetails) {
         attempts: details.attempts,
         cache_status: details.cache_status,
         short_code: meta.short_code.map(str::to_string),
-        resolved_url: meta.resolved_url.map(str::to_string),
+        resolved_url: meta.resolved_url.map(public_log_url),
     }) {
         let _ = state.log_tx.send(log);
     }
     if details.status_code < 500 && !meta.parsed.sub_urls.is_empty() {
         let mut seen_tokens = std::collections::HashSet::new();
         for sub_url in &meta.parsed.sub_urls {
+            if is_internal_callback_url(sub_url) {
+                continue;
+            }
             if let Some(token) = crate::short_links::extract_direct_agg_token(sub_url)
                 && seen_tokens.insert(token.clone())
             {
@@ -457,7 +570,7 @@ fn write_log(state: &AppState, meta: &RequestMeta<'_>, details: LogDetails) {
                         format: &meta.parsed.target,
                         via,
                         short_code: meta.short_code.unwrap_or(""),
-                        rule_url: &meta.parsed.config_url,
+                        rule_url: &sanitized_config_url,
                         node_count: confirmed.node_count.unwrap_or(0) as usize,
                         status: details.status_code,
                         ts: meta.ts,
@@ -733,16 +846,20 @@ async fn dispatch_upstream(
                     tried.retain(|id| *id != backend.id);
                     continue;
                 }
-                if status_code >= 400 {
+                let (response, error_detail) = if status_code >= 400 {
+                    let raw_error = sample_text(&response.body);
                     attempts.push(AttemptRecord {
                         backend_id: backend.id,
                         backend_name: backend.name.clone(),
                         status: Some(status_code),
                         latency_ms,
                         outcome: "client_error".into(),
-                        error: Some(sample_text(&response.body)),
+                        error: Some(raw_error.clone()),
                     });
                     lease.finish_neutral(latency_ms);
+                    let sanitized = scrub_upstream_client_error(state, response);
+                    let detail = if sanitized.1 { Some(raw_error) } else { None };
+                    (sanitized.0, detail)
                 } else {
                     attempts.push(AttemptRecord {
                         backend_id: backend.id,
@@ -753,7 +870,8 @@ async fn dispatch_upstream(
                         error: None,
                     });
                     lease.finish_success(latency_ms);
-                }
+                    (response, None)
+                };
                 return DispatchResult {
                     response,
                     attempts,
@@ -761,7 +879,7 @@ async fn dispatch_upstream(
                     backend_name: Some(backend.name.clone()),
                     from_upstream: true,
                     upstream_status: Some(status_code),
-                    error_detail: None,
+                    error_detail,
                 };
             }
             Err((outcome, message)) => {
@@ -1046,6 +1164,133 @@ fn effective_output_target(query_raw: &str, headers: &HeaderMap) -> String {
         .to_string()
 }
 
+fn decode_percent_twice(raw: &str) -> String {
+    let once = percent_encoding::percent_decode_str(raw).decode_utf8_lossy();
+    let twice = percent_encoding::percent_decode_str(&once).decode_utf8_lossy();
+    twice.into_owned()
+}
+
+pub(crate) fn is_internal_callback_url(raw: &str) -> bool {
+    let decoded = decode_percent_twice(raw.trim()).to_ascii_lowercase();
+    decoded.contains("/__sg/f/")
+        || decoded.ends_with("/__sg/f")
+        || decoded.contains("node-mask.invalid")
+}
+
+pub(crate) fn is_internal_rule_url(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    if crate::builtin_rules::rule_from_config_url(trimmed).is_some()
+        || crate::rule_center::dynamic_rule_id_from_config_url(trimmed).is_some()
+    {
+        return true;
+    }
+    let decoded = decode_percent_twice(trimmed).to_ascii_lowercase();
+    decoded.contains("/__sg/")
+        || decoded.contains("rules.subgate.invalid")
+        || decoded.contains("hidden.invalid")
+}
+
+pub(crate) fn sanitize_public_rule_url(raw: &str) -> String {
+    if is_internal_rule_url(raw) {
+        String::new()
+    } else {
+        raw.trim().to_string()
+    }
+}
+
+/// Scrub upstream 4xx response bodies that would otherwise expose internal
+/// callback origins, `/__sg/` routes, or `sgmask-` placeholders to public clients.
+fn scrub_upstream_client_error(state: &AppState, response: CachedResponse) -> (CachedResponse, bool) {
+    let body_text = String::from_utf8_lossy(&response.body);
+    let lower = body_text.to_ascii_lowercase();
+    let settings = state.get_settings();
+    let callback_base = settings
+        .node_mask_public_base_url
+        .trim()
+        .trim_end_matches('/')
+        .to_ascii_lowercase();
+    let leaks_internal = lower.contains("/__sg/")
+        || lower.contains("rules.subgate.invalid")
+        || lower.contains("hidden.invalid")
+        || lower.contains("sgmask-")
+        || lower.contains("host.docker.internal")
+        || lower.contains("127.0.0.1")
+        || lower.contains("0.0.0.0")
+        || lower.contains("[::1]")
+        || lower.contains("localhost")
+        || (!callback_base.is_empty() && lower.contains(&callback_base));
+    if !leaks_internal {
+        return (response, false);
+    }
+    (
+        text_response(
+            response.status,
+            crate::i18n::localize("上游转换服务处理请求失败"),
+        ),
+        true,
+    )
+}
+
+/// 判断查询对中是否为指向内部规则渲染的 config 参数（`__sg` 路径或内部占位域名）。
+fn is_internal_config_pair(pair: &str) -> bool {
+    let mut parts = pair.splitn(2, '=');
+    let key = parts.next().unwrap_or("");
+    if !key.eq_ignore_ascii_case("config") {
+        return false;
+    }
+    let value = parts.next().unwrap_or("");
+    is_internal_rule_url(value)
+}
+
+/// 日志与界面不展示内部 `__sg` 规则地址：去掉这类 config 参数，其余参数原样保留。
+fn public_log_query(query: &str) -> String {
+    if query.is_empty() {
+        return String::new();
+    }
+    query
+        .split('&')
+        .filter(|pair| !is_internal_config_pair(pair))
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
+fn public_log_url(url: &str) -> String {
+    if is_internal_rule_url(url) && !url.contains('?') {
+        return String::new();
+    }
+    match url.split_once('?') {
+        Some((base, query)) => {
+            let cleaned = public_log_query(query);
+            if cleaned.is_empty() {
+                base.to_string()
+            } else {
+                format!("{base}?{cleaned}")
+            }
+        }
+        None => url.to_string(),
+    }
+}
+
+fn has_multiple_config_params(query_raw: &str) -> bool {
+    let mut seen: Option<String> = None;
+    for (key, value) in form_urlencoded::parse(query_raw.as_bytes()) {
+        if key.eq_ignore_ascii_case("config") {
+            let trimmed = value.trim().to_string();
+            if let Some(prev) = &seen {
+                if prev != &trimmed {
+                    return true;
+                }
+            } else {
+                seen = Some(trimmed);
+            }
+        }
+    }
+    false
+}
+
 fn has_explicit_filename(query_raw: &str) -> bool {
     form_urlencoded::parse(query_raw.as_bytes())
         .any(|(key, value)| key.eq_ignore_ascii_case("filename") && !value.trim().is_empty())
@@ -1164,6 +1409,7 @@ async fn apply_region_policy_with_profile(
         aliases: profile.region_aliases.clone(),
         extra_rules: profile.extra_rules.clone(),
         removed_groups: profile.removed_groups.clone(),
+        drop_direct_only_groups: profile.drop_direct_only_groups,
     };
     let prepared = crate::region_policy::parse_clash_document(&response.body);
     let mut enrichment = crate::node_geo::GeoEnrichment::default();
@@ -1311,10 +1557,14 @@ async fn dispatch_with_optional_mask(
     sel_ctx: &SelectionContext,
     mask_enabled: bool,
     short_code: Option<&str>,
+    explicit_builtin_rule: Option<&'static crate::builtin_rules::BuiltinRule>,
+    explicit_dynamic_rule: Option<crate::rule_center::DynamicRule>,
 ) -> DispatchResult {
     let allow_create = allow_create_region_groups(state, parsed);
     let response_target = effective_output_target(query_raw, headers);
-    let (builtin_rule, dynamic_rule) = {
+    let (builtin_rule, dynamic_rule) = if explicit_builtin_rule.is_some() || explicit_dynamic_rule.is_some() {
+        (explicit_builtin_rule, explicit_dynamic_rule)
+    } else {
         let settings = state.get_settings();
         let builtin = if settings.builtin_rules_enabled {
             crate::builtin_rules::rule_from_config_url(&parsed.config_url)
@@ -1425,6 +1675,7 @@ async fn dispatch_with_optional_mask(
     result
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn handle_guarded_proxy(
     state: &AppState,
     method: Method,
@@ -1433,6 +1684,7 @@ pub async fn handle_guarded_proxy(
     headers: &HeaderMap,
     body_bytes: Vec<u8>,
     client_ip: String,
+    peer_trusted_proxy: bool,
 ) -> Response {
     handle_guarded_request(
         state,
@@ -1445,6 +1697,7 @@ pub async fn handle_guarded_proxy(
         headers,
         body_bytes,
         client_ip,
+        peer_trusted_proxy,
     )
     .await
 }
@@ -1463,6 +1716,7 @@ pub async fn handle_guarded_short_link(
     headers: &HeaderMap,
     body_bytes: Vec<u8>,
     client_ip: String,
+    peer_trusted_proxy: bool,
 ) -> Response {
     handle_guarded_request(
         state,
@@ -1475,6 +1729,7 @@ pub async fn handle_guarded_short_link(
         headers,
         body_bytes,
         client_ip,
+        peer_trusted_proxy,
     )
     .await
 }
@@ -1491,6 +1746,7 @@ async fn handle_guarded_request(
     headers: &HeaderMap,
     body_bytes: Vec<u8>,
     client_ip: String,
+    peer_trusted_proxy: bool,
 ) -> Response {
     let start = Instant::now();
     let ts = now_ms();
@@ -1501,9 +1757,14 @@ async fn handle_guarded_request(
         .unwrap_or("");
 
     let settings = state.get_settings();
-    let request_url = build_request_url(headers, origin_path, origin_query, settings.trust_proxy);
+    let request_url = build_request_url(headers, origin_path, origin_query, peer_trusted_proxy);
     let resolved_url = short_code
-        .map(|_| build_request_url(headers, path, query_raw, settings.trust_proxy));
+        .map(|_| build_request_url(headers, path, query_raw, peer_trusted_proxy));
+    let trusted_request_origin = extract_url_origin(&request_url)
+        .filter(|origin| is_trusted_callback_origin(origin, state, &settings, peer_trusted_proxy));
+    let safe_request_url = trusted_request_origin
+        .as_deref()
+        .map(|origin| format!("{origin}{origin_path}"));
     let parsed = parse_subscription_request(path, query_raw);
     let auto_target_query = if parsed.target == "auto" {
         let effective_ua = upstream_user_agent(headers)
@@ -1524,8 +1785,11 @@ async fn handle_guarded_request(
                 .cloned()
         });
     if let Some(rule) = &dynamic_config_rule {
-        let fetch_url =
-            crate::rule_center::dynamic_rule_fetch_url(&rule.id, &settings, Some(&request_url));
+        let fetch_url = crate::rule_center::dynamic_rule_fetch_url(
+            &rule.id,
+            &settings,
+            safe_request_url.as_deref(),
+        );
         let base_query = upstream_query_owned.as_deref().unwrap_or(query_raw);
         if let Some(rewritten) = rewrite_config_query(base_query, &fetch_url) {
             upstream_query_owned = Some(rewritten);
@@ -1534,7 +1798,7 @@ async fn handle_guarded_request(
         let fetch_url = crate::builtin_rules::upstream_fetch_url_for_request(
             rule,
             &settings,
-            Some(&request_url),
+            safe_request_url.as_deref(),
         );
         let base_query = upstream_query_owned.as_deref().unwrap_or(query_raw);
         if let Some(rewritten) = rewrite_config_query(base_query, &fetch_url) {
@@ -1557,6 +1821,15 @@ async fn handle_guarded_request(
         user_agent,
         parsed: &parsed,
     };
+
+    if has_multiple_config_params(query_raw) {
+        return mask_block_response(
+            state,
+            &meta,
+            StatusCode::BAD_REQUEST,
+            "不支持同时传入多个不同的 config 参数",
+        );
+    }
 
     let decision = state
         .guard
@@ -1628,6 +1901,7 @@ async fn handle_guarded_request(
         query_raw,
         headers,
         &settings,
+        peer_trusted_proxy,
         Some(&state.config.host),
         Some(state.config.port),
         &state.db,
@@ -1663,7 +1937,25 @@ async fn handle_guarded_request(
         },
     };
 
-    let policy_fingerprint = policy_fingerprint_for(&parsed, &settings, dynamic_config_rule.as_ref());
+    let policy_fingerprint = {
+        let base = policy_fingerprint_for(&parsed, &settings, dynamic_config_rule.as_ref())
+            .unwrap_or_default();
+        let mut extra = format!(
+            "mask={mask_enabled}|name={}|brand={}",
+            settings.default_subscription_name, settings.brand_name
+        );
+        if upstream_query != query_raw {
+            use sha2::Digest;
+            let hash = hex::encode(sha2::Sha256::digest(upstream_query.as_bytes()));
+            extra.push_str("|uq=");
+            extra.push_str(&hash[..16]);
+        }
+        Some(if base.is_empty() {
+            extra
+        } else {
+            format!("{base}|{extra}")
+        })
+    };
     let cache_eligible =
         routing.cache_enabled && method == Method::GET && body_bytes.is_empty();
     if cache_eligible {
@@ -1681,7 +1973,9 @@ async fn handle_guarded_request(
             } else {
                 "allow"
             };
-            return response_from_cached(&hit.response, action, 0, Some("hit"));
+            let mut response = response_from_cached(&hit.response, action, 0, Some("hit"));
+            apply_default_subscription_filename(state, &mut response, path, query_raw, headers);
+            return response;
         }
 
         loop {
@@ -1702,6 +1996,12 @@ async fn handle_guarded_request(
                         &sel_ctx,
                         mask_enabled,
                         short_code,
+                        if settings.builtin_rules_enabled {
+                            builtin_config_rule
+                        } else {
+                            None
+                        },
+                        dynamic_config_rule.clone(),
                     )
                     .await;
                     let cacheable = result.from_upstream
@@ -1778,13 +2078,21 @@ async fn handle_guarded_request(
                     });
                     leader.complete(Arc::clone(&flight));
                     let log_status = if used_stale { "stale" } else { "miss" };
-                    return log_flight(
+                    let mut response = log_flight(
                         state,
                         &meta,
                         flight.as_ref(),
                         Some(log_status),
                         Some(log_status),
                     );
+                    apply_default_subscription_filename(
+                        state,
+                        &mut response,
+                        path,
+                        query_raw,
+                        headers,
+                    );
+                    return response;
                 }
                 FlightRole::Waiter(mut rx) => {
                     let flight = loop {
@@ -1811,7 +2119,16 @@ async fn handle_guarded_request(
                             } else {
                                 "allow"
                             };
-                            return response_from_cached(&hit.response, action, 0, Some("hit"));
+                            let mut response =
+                                response_from_cached(&hit.response, action, 0, Some("hit"));
+                            apply_default_subscription_filename(
+                                state,
+                                &mut response,
+                                path,
+                                query_raw,
+                                headers,
+                            );
+                            return response;
                         }
                         continue;
                     };
@@ -1822,13 +2139,21 @@ async fn handle_guarded_request(
                     } else {
                         "coalesced"
                     };
-                    return log_flight(
+                    let mut response = log_flight(
                         state,
                         &meta,
                         flight.as_ref(),
                         Some(cache_tag),
                         Some(cache_tag),
                     );
+                    apply_default_subscription_filename(
+                        state,
+                        &mut response,
+                        path,
+                        query_raw,
+                        headers,
+                    );
+                    return response;
                 }
             }
         }
@@ -1847,6 +2172,12 @@ async fn handle_guarded_request(
         &sel_ctx,
         mask_enabled,
         short_code,
+        if settings.builtin_rules_enabled {
+            builtin_config_rule
+        } else {
+            None
+        },
+        dynamic_config_rule,
     )
     .await;
     let mut response = finish_dispatch_response(state, &meta, result);
@@ -1888,6 +2219,7 @@ pub async fn handle_agg_rule_conversion(
     origin_query: &str,
     headers: &HeaderMap,
     client_ip: String,
+    peer_trusted_proxy: bool,
     prepared: crate::aggregation::PreparedAggProfile,
     explicit_target: Option<&str>,
     effective_rule_url: &str,
@@ -1903,7 +2235,12 @@ pub async fn handle_agg_rule_conversion(
         .unwrap_or("");
 
     let settings = state.get_settings();
-    let request_url = build_request_url(headers, origin_path, origin_query, settings.trust_proxy);
+    let request_url = build_request_url(headers, origin_path, origin_query, peer_trusted_proxy);
+    let trusted_request_origin = extract_url_origin(&request_url)
+        .filter(|origin| is_trusted_callback_origin(origin, state, &settings, peer_trusted_proxy));
+    let safe_request_url = trusted_request_origin
+        .as_deref()
+        .map(|origin| format!("{origin}{origin_path}"));
     let builtin_config_rule = crate::builtin_rules::rule_from_config_url(effective_rule_url);
     let dynamic_config_rule =
         crate::rule_center::dynamic_rule_id_from_config_url(effective_rule_url).and_then(|id| {
@@ -1913,21 +2250,27 @@ pub async fn handle_agg_rule_conversion(
                 .find(|rule| rule.id == id && rule.status == "published")
                 .cloned()
         });
-    if builtin_config_rule.is_none()
-        && dynamic_config_rule.is_none()
-        && !effective_rule_url.starts_with('/')
-        && let Err(err) = crate::net_guard::validate_forward_targets(
+    if builtin_config_rule.is_none() && dynamic_config_rule.is_none() {
+        if effective_rule_url.starts_with('/') {
+            return Response::builder()
+                .status(StatusCode::BAD_REQUEST)
+                .header("content-type", "text/plain; charset=utf-8")
+                .header("cache-control", "no-store")
+                .body(Body::from(crate::i18n::localize("规则链接格式无效")))
+                .unwrap();
+        }
+        if let Err(err) = crate::net_guard::validate_forward_targets(
             &[],
             effective_rule_url,
             state.outbound.policy(),
-        )
-    {
-        return Response::builder()
-            .status(StatusCode::BAD_REQUEST)
-            .header("content-type", "text/plain; charset=utf-8")
-            .header("cache-control", "no-store")
-            .body(Body::from(crate::i18n::localize(err.message())))
-            .unwrap();
+        ) {
+            return Response::builder()
+                .status(StatusCode::BAD_REQUEST)
+                .header("content-type", "text/plain; charset=utf-8")
+                .header("cache-control", "no-store")
+                .body(Body::from(crate::i18n::localize(err.message())))
+                .unwrap();
+        }
     }
 
     let ephemeral_token = match state
@@ -1949,17 +2292,20 @@ pub async fn handle_agg_rule_conversion(
         token: ephemeral_token.clone(),
     };
 
-    let service_origin = resolve_service_callback_origin(state, &settings, headers);
+    let service_origin =
+        resolve_service_callback_origin_for_peer(state, &settings, headers, peer_trusted_proxy);
     let callback_url = format!(
         "{service_origin}{}{ephemeral_token}",
         crate::node_mask::MASK_CALLBACK_PREFIX
     );
     let upstream_config_url = if let Some(rule) = &dynamic_config_rule {
-        crate::rule_center::dynamic_rule_fetch_url(&rule.id, &settings, Some(&request_url))
+        crate::rule_center::dynamic_rule_fetch_url(&rule.id, &settings, safe_request_url.as_deref())
     } else if let Some(rule) = builtin_config_rule {
-        crate::builtin_rules::upstream_fetch_url_for_request(rule, &settings, Some(&request_url))
-    } else if effective_rule_url.starts_with('/') {
-        format!("{service_origin}{effective_rule_url}")
+        crate::builtin_rules::upstream_fetch_url_for_request(
+            rule,
+            &settings,
+            safe_request_url.as_deref(),
+        )
     } else {
         effective_rule_url.to_string()
     };
@@ -1985,6 +2331,16 @@ pub async fn handle_agg_rule_conversion(
     };
 
     let parsed = parse_subscription_request("/sub", &upstream_query);
+    let sanitized_rule_url = sanitize_public_rule_url(effective_rule_url);
+    // Keep internal ephemeral callback URLs (/__sg/f/<token>) out of audit logs,
+    // analytics, and domain/sub-id guard matching.
+    let log_parsed = ParsedSubRequest {
+        target: parsed.target.clone(),
+        config_url: sanitized_rule_url.clone(),
+        sub_urls: Vec::new(),
+        sub_domains: Vec::new(),
+        sub_ids: Vec::new(),
+    };
     let meta = RequestMeta {
         ts,
         start,
@@ -1997,50 +2353,8 @@ pub async fn handle_agg_rule_conversion(
         short_code,
         client_ip: &client_ip,
         user_agent,
-        parsed: &parsed,
+        parsed: &log_parsed,
     };
-
-    let decision = state
-        .guard
-        .evaluate(&client_ip, user_agent, &parsed, &settings);
-    if !decision.allowed {
-        match decision.action {
-            RequestAction::Ratelimit => {
-                state.metrics.ratelimited_total.fetch_add(1, Ordering::Relaxed);
-            }
-            _ => {
-                state.metrics.blocked_total.fetch_add(1, Ordering::Relaxed);
-            }
-        }
-        let matched = decision.matched_rule;
-        write_log(
-            state,
-            &meta,
-            LogDetails {
-                status_code: decision.status_code,
-                upstream_status: None,
-                response_bytes: 0,
-                action: decision.action,
-                error_message: Some(decision.message.to_string()),
-                userinfo: None,
-                response_kind: None,
-                node_count: None,
-                matched_rule_id: matched.as_ref().map(|r| r.id),
-                matched_rule_type: matched.as_ref().map(|r| r.rule_type),
-                matched_rule_value: matched.map(|r| r.pattern),
-                backend_id: None,
-                backend_name: None,
-                attempts: Vec::new(),
-                cache_status: None,
-            },
-        );
-        return Response::builder()
-            .status(StatusCode::from_u16(decision.status_code).unwrap_or(StatusCode::FORBIDDEN))
-            .header("content-type", "text/plain; charset=utf-8")
-            .header("x-subgate-action", decision.action.as_str())
-            .body(Body::from(decision.message))
-            .unwrap();
-    }
 
     let sel_ctx = SelectionContext {
         client_ip: client_ip.clone(),
@@ -2063,6 +2377,12 @@ pub async fn handle_agg_rule_conversion(
         &sel_ctx,
         false,
         short_code,
+        if settings.builtin_rules_enabled {
+            builtin_config_rule
+        } else {
+            None
+        },
+        dynamic_config_rule,
     )
     .await;
 
@@ -2113,7 +2433,7 @@ pub async fn handle_agg_rule_conversion(
                 format: &parsed.target,
                 via,
                 short_code: short_code.unwrap_or(""),
-                rule_url: effective_rule_url,
+                rule_url: &sanitized_rule_url,
                 node_count: prepared.output.node_count,
                 status: response_status,
                 ts,
@@ -2163,6 +2483,31 @@ mod tests {
             assert!(fields.userinfo.is_none());
             assert!(fields.node_count.is_none());
         }
+    }
+
+    #[test]
+    fn log_urls_hide_internal_rule_paths() {
+        let query = "target=clash&config=https%3A%2F%2Frules.subgate.invalid%2F__sg%2Frules%2Fsubgate-default.ini&insert=false";
+        let cleaned = super::public_log_query(query);
+        assert!(!cleaned.contains("__sg"));
+        assert!(!cleaned.contains("rules.subgate.invalid"));
+        assert!(cleaned.contains("target=clash"));
+        assert!(cleaned.contains("insert=false"));
+
+        let plain = super::public_log_query("target=clash&config=https%3A%2F%2Fexample.com%2Fr.ini");
+        assert_eq!(plain, "target=clash&config=https%3A%2F%2Fexample.com%2Fr.ini");
+
+        let url = super::public_log_url(
+            "https://sub.example.com/agg/2a6xunjd3wyx9e74qq64u4ry?target=clash&config=https%3A%2F%2Frules.subgate.invalid%2F__sg%2Frules%2Fsubgate-default.ini",
+        );
+        assert_eq!(
+            url,
+            "https://sub.example.com/agg/2a6xunjd3wyx9e74qq64u4ry?target=clash"
+        );
+        assert!(super::is_internal_config_pair(
+            "config=https%3A%2F%2Frules.subgate.invalid%2F__sg%2Frules%2Fsubgate-default.ini"
+        ));
+        assert!(!super::is_internal_config_pair("config=https://example.com/r.ini"));
     }
 
     #[test]
@@ -2365,5 +2710,32 @@ proxy-groups:
         assert_eq!(malformed.body.as_ref(), b"not: [valid");
     }
 
+    #[test]
+    fn internal_rule_and_duplicate_config_helpers_work() {
+        assert!(super::is_internal_rule_url("/__sg/rules/subgate-default.ini"));
+        assert!(super::is_internal_rule_url(
+            "https://sub.example.com/__sg/rules/subgate-default.ini"
+        ));
+        assert!(super::is_internal_rule_url(
+            "https%253A%252F%252Frules.subgate.invalid%252F__sg%252Frules%252Ffoo.ini"
+        ));
+        assert!(super::is_internal_callback_url(
+            "http://127.0.0.1:27100/__sg/f/abc123"
+        ));
+        assert_eq!(
+            super::sanitize_public_rule_url("https://sub.example.com/__sg/rules/a.ini"),
+            ""
+        );
+        assert_eq!(
+            super::sanitize_public_rule_url("https://example.com/r.ini"),
+            "https://example.com/r.ini"
+        );
+        assert!(super::has_multiple_config_params(
+            "target=clash&config=https://a.com/1.ini&config=https://b.com/2.ini"
+        ));
+        assert!(!super::has_multiple_config_params(
+            "target=clash&config=https://a.com/1.ini"
+        ));
+    }
 }
 

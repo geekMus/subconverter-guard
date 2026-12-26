@@ -220,6 +220,7 @@ function validateBypass(raw: string): string {
 
 function collectErrors(): Record<string, string> {
   const errors: Record<string, string> = {};
+  if (form.proxyMode !== "proxy") return errors;
   const urlError = validateProxyUrl(form.proxyUrl, form.proxyMode);
   if (urlError) errors.proxyUrl = urlError;
   const bypassError = validateBypass(form.proxyBypass);
@@ -262,8 +263,6 @@ async function save() {
   Object.assign(fieldErrors, errors);
   saveError.value = "";
   if (Object.keys(errors).length > 0) {
-    // 代理字段在其它的出口方式下会被折叠，存在错误时先展开，避免出现看不到的错误。
-    if (errors.proxyUrl || errors.proxyBypass) form.proxyMode = "proxy";
     await scrollToFirstError();
     return;
   }

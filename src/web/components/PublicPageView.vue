@@ -7,6 +7,7 @@ import {
   REMOTE_CONFIG_TAG_TEXT_MAX,
   copyRemoteConfigTags,
   normalizeHexColor,
+  internalRuleId,
   tagStyle,
 } from "@shared/remoteConfig";
 import {
@@ -26,6 +27,7 @@ import {
   ArrowLeftRight,
   Camera,
   Check,
+  ImagePlus,
   CheckCheck,
   ChevronDown,
   ChevronRight,
@@ -114,6 +116,16 @@ async function inspectRemoteConfig(entry: { index: number; item: RemoteConfigIte
         name: entry.item.label || undefined,
       };
       inspectReport.value = await api.inspectRule({ ruleId: entry.item.dynamicRuleId });
+    } else if (entry.item.builtinId) {
+      lastInspectFork.value = {
+        kind: "builtin",
+        builtinId: entry.item.builtinId,
+        name: entry.item.label || undefined,
+      };
+      inspectReport.value = await api.inspectRule({
+        url: entry.item.url.trim(),
+        name: entry.item.label || undefined,
+      });
     } else {
       const url = entry.item.url.trim();
       if (!url) {
@@ -429,6 +441,13 @@ async function onBrandIconUploadChange(uploadFile: UploadFile) {
   if (file) await processBrandIcon(file);
 }
 
+function onBrandDragLeave(event: DragEvent) {
+  const next = event.relatedTarget as Node | null;
+  const current = event.currentTarget as HTMLElement | null;
+  if (next && current?.contains(next)) return;
+  brandIconDragging.value = false;
+}
+
 async function onBrandIconDrop(event: DragEvent) {
   brandIconDragging.value = false;
   const file = event.dataTransfer?.files?.[0];
@@ -691,7 +710,16 @@ function remoteItemError(item: RemoteConfigItem): string {
   if (!url) return t("请填写规则地址");
   if (url.length > 1024) return t("规则地址不能超过 1024 个字符");
   if (/\s/.test(url)) return t("规则地址中不能包含空格");
-  if (!isValidHttpUrl(url)) return t("规则地址需为有效的 http(s) 链接");
+  const isManaged = Boolean(item.builtinId || item.dynamicRuleId);
+  if (isManaged) {
+    if (!internalRuleId(url) && !isValidHttpUrl(url)) {
+      return t("规则地址需为有效的 http(s) 链接");
+    }
+  } else if (internalRuleId(url)) {
+    return t("该规则配置由规则管理托管，不能通过导入添加");
+  } else if (!isValidHttpUrl(url)) {
+    return t("规则地址需为有效的 http(s) 链接");
+  }
   const tags = item.tags ?? [];
   if (tags.length > REMOTE_CONFIG_MAX_TAGS) {
     return t("标签最多 {count} 个", { count: REMOTE_CONFIG_MAX_TAGS });
@@ -1019,6 +1047,8 @@ function validateConfigForm(): string {
     label: configForm.label,
     url: configForm.url,
     tags: normalizedConfigTags(),
+    ...(configForm.builtinId ? { builtinId: configForm.builtinId } : {}),
+    ...(configForm.dynamicRuleId ? { dynamicRuleId: configForm.dynamicRuleId } : {}),
   });
 }
 
@@ -1218,7 +1248,7 @@ function submitDynamicRulePick() {
     additions.push({
       group,
       label: rule.name,
-      url: rule.publicUrl,
+      url: `/__sg/rules/${rule.id}.ini`,
       tags: [],
       dynamicRuleId: rule.id,
     });
@@ -1610,14 +1640,24 @@ const exportSelected = ref<number[]>([]);
 const exportExpanded = ref<string[]>([]);
 const exportSelectedSet = computed(() => new Set(exportSelected.value));
 const exportTree = computed(() =>
-  allGroups.value.map((group) => ({ name: group.name, entries: group.entries })),
+  allGroups.value
+    .map((group) => ({
+      name: group.name,
+      entries: group.entries.filter(
+        (entry) => !entry.item.builtinId && !entry.item.dynamicRuleId && !internalRuleId(entry.item.url),
+      ),
+    }))
+    .filter((group) => group.entries.length > 0),
+);
+const exportableIndexes = computed(() =>
+  exportTree.value.flatMap((group) => group.entries.map((entry) => entry.index)),
 );
 const exportSelectedGroupCount = computed(() => {
   const selected = exportSelectedSet.value;
   return exportTree.value.filter((group) => group.entries.some((entry) => selected.has(entry.index))).length;
 });
 const exportSelectionState = computed<"none" | "partial" | "all">(() => {
-  const total = form.remoteConfigs.length;
+  const total = exportableIndexes.value.length;
   const selected = exportSelected.value.length;
   if (selected <= 0) return "none";
   if (total > 0 && selected >= total) return "all";
@@ -1629,16 +1669,16 @@ const exportSelectionStateLabel = computed(() => {
   return t("未选择");
 });
 const exportSelectionPercent = computed(() => {
-  const total = form.remoteConfigs.length;
+  const total = exportableIndexes.value.length;
   return total > 0 ? Math.min(100, Math.round((exportSelected.value.length / total) * 100)) : 0;
 });
 
 function openExportDialog() {
-  if (form.remoteConfigs.length === 0) {
+  if (exportableIndexes.value.length === 0) {
     emit("notify", t("暂无可导出的规则配置"), "err");
     return;
   }
-  exportSelected.value = form.remoteConfigs.map((_, index) => index);
+  exportSelected.value = [...exportableIndexes.value];
   exportExpanded.value = [];
   exportDialogOpen.value = true;
 }
@@ -1689,7 +1729,7 @@ function toggleExportItem(index: number, checked: boolean) {
 }
 
 function selectAllExport() {
-  exportSelected.value = form.remoteConfigs.map((_, index) => index);
+  exportSelected.value = [...exportableIndexes.value];
 }
 
 function clearExportSelection() {
@@ -1974,7 +2014,7 @@ const importPlan = computed<ImportPlan>(() => {
   for (const group of importGroups.value) {
     const dest = effectiveImportDestination(group);
     for (const item of group.items) {
-      if (item.builtinId || item.dynamicRuleId) {
+      if (item.builtinId || item.dynamicRuleId || internalRuleId(item.url)) {
         actions.set(item.key, "invalid");
         errors.set(item.key, t("该规则配置由规则管理托管，不能通过导入添加"));
         continue;
@@ -2259,7 +2299,13 @@ onMounted(() => {
           </header>
           <div class="st-settings-section-body st-public-section-body">
             <div class="st-brand-editor">
-              <div class="st-brand-editor-preview" :class="{ 'is-dragging': brandIconDragging }">
+              <div
+                class="st-brand-editor-preview"
+                :class="{ 'is-dragging': brandIconDragging }"
+                @dragover.prevent="brandIconDragging = true"
+                @dragleave.prevent="onBrandDragLeave"
+                @drop.prevent="onBrandIconDrop"
+              >
                 <div class="st-brand-panel-head">
                   <p class="st-brand-panel-title">{{ t("图标与名称预览") }}</p>
                   <span class="st-brand-panel-badge">
@@ -2283,9 +2329,6 @@ onMounted(() => {
                       :disabled="saving || brandIconProcessing"
                       :aria-label="form.brandIcon ? t('更换站点图标') : t('上传站点图标')"
                       :title="t('点击或拖入图片更换图标')"
-                      @dragover.prevent="brandIconDragging = true"
-                      @dragleave.prevent="brandIconDragging = false"
-                      @drop.prevent="onBrandIconDrop"
                     >
                       <BrandMark size="2xl" :icon="form.brandIcon" />
                       <span class="st-brand-avatar-mask" aria-hidden="true">
@@ -2309,6 +2352,10 @@ onMounted(() => {
                       {{ t("恢复默认图标") }}
                     </el-button>
                   </div>
+                </div>
+                <div class="st-brand-dropzone" :class="{ 'is-active': brandIconDragging }">
+                  <ImagePlus class="h-4 w-4" aria-hidden="true" />
+                  <span>{{ t("拖入图片到此处即可替换图标") }}</span>
                 </div>
                 <p class="st-brand-spec">
                   {{ t("支持 PNG、JPG、WebP、SVG、ICO、GIF、AVIF，建议上传 2 MB 以内的正方形图片，位图会自动压缩到 128×128。") }}
@@ -2611,7 +2658,14 @@ onMounted(() => {
                           {{ tag.text }}
                         </span>
                       </div>
-                      <p class="st-rc-item-url mono" :title="entry.item.url">{{ entry.item.url }}</p>
+                      <p
+                        v-if="internalRuleId(entry.item.url)"
+                        class="st-rc-item-url"
+                        :title="t('内部规则引用，不对外暴露地址')"
+                      >
+                        {{ t("内部规则引用 · {id}", { id: internalRuleId(entry.item.url) }) }}
+                      </p>
+                      <p v-else class="st-rc-item-url mono" :title="entry.item.url">{{ entry.item.url }}</p>
                       <ul v-if="entryIssues(entry).length > 0" class="st-rc-item-issues">
                         <li
                           v-for="issue in entryIssues(entry)"
@@ -3071,11 +3125,22 @@ onMounted(() => {
         </div>
         <div>
           <label class="st-label st-label--required" for="remote-config-url">{{ t("规则地址") }}</label>
+          <div
+            v-if="configForm.builtinId || configForm.dynamicRuleId || internalRuleId(configForm.url)"
+            class="flex items-center rounded-field border border-line bg-soft px-3 py-2 text-xs text-ink-2"
+            :title="t('内部规则引用，不对外暴露地址')"
+          >
+            {{
+              t("内部规则引用 · {id}", {
+                id: internalRuleId(configForm.url) || configForm.dynamicRuleId || configForm.builtinId,
+              })
+            }}
+          </div>
           <el-input
+            v-else
             id="remote-config-url"
             v-model="configForm.url"
             maxlength="1024"
-            :disabled="Boolean(configForm.builtinId) || Boolean(configForm.dynamicRuleId)"
             placeholder="https://example.com/config.ini"
             autocomplete="off"
             spellcheck="false"
@@ -3390,7 +3455,14 @@ onMounted(() => {
                           <el-tag v-if="entry.item.isDefault || entry.index === defaultIndex" class="st-pill st-pill--compact">{{ t("默认") }}</el-tag>
                           <span v-for="(tag, tagIndex) in entry.item.tags ?? []" :key="tagIndex" class="st-rc-tag" :style="tagStyle(tag.color)">{{ tag.text }}</span>
                         </span>
-                        <span class="st-export-item-url mono" :title="entry.item.url">{{ entry.item.url }}</span>
+                        <span
+                          v-if="internalRuleId(entry.item.url)"
+                          class="st-export-item-url"
+                          :title="t('内部规则引用，不对外暴露地址')"
+                        >
+                          {{ t("内部规则引用 · {id}", { id: internalRuleId(entry.item.url) }) }}
+                        </span>
+                        <span v-else class="st-export-item-url mono" :title="entry.item.url">{{ entry.item.url }}</span>
                       </span>
                     </button>
                   </li>
@@ -3849,7 +3921,14 @@ onMounted(() => {
                             <el-tag v-if="item.isDefault" class="st-pill st-pill--compact">{{ t("默认") }}</el-tag>
                             <span v-for="(tag, tagIndex) in item.tags" :key="tagIndex" class="st-rc-tag" :style="tagStyle(tag.color)">{{ tag.text }}</span>
                           </div>
-                          <p class="st-transfer-item-url mono">{{ item.url || t("未填写地址") }}</p>
+                          <p
+                            v-if="internalRuleId(item.url)"
+                            class="st-transfer-item-url"
+                            :title="t('内部规则引用，不对外暴露地址')"
+                          >
+                            {{ t("内部规则引用 · {id}", { id: internalRuleId(item.url) }) }}
+                          </p>
+                          <p v-else class="st-transfer-item-url mono">{{ item.url || t("未填写地址") }}</p>
                           <p v-if="importItemError(item)" class="st-field-error st-transfer-item-error" role="alert">{{ importItemError(item) }}</p>
                         </div>
                         <span
@@ -4308,8 +4387,33 @@ onMounted(() => {
   background: var(--st-teal);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--st-teal) 16%, transparent);
 }
+.st-brand-dropzone {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 10px 12px;
+  border: 1px dashed color-mix(in srgb, var(--st-teal) 26%, var(--st-line));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--st-bg) 55%, transparent);
+  color: var(--st-ink-3);
+  font-size: 11.5px;
+  line-height: 1.4;
+  text-align: center;
+  transition:
+    border-color var(--st-t-fast) var(--st-ease),
+    background-color var(--st-t-fast) var(--st-ease),
+    color var(--st-t-fast) var(--st-ease);
+}
+.st-brand-dropzone.is-active {
+  border-color: var(--st-brand-line);
+  background: color-mix(in srgb, var(--st-brand-soft) 55%, transparent);
+  color: var(--st-brand-text);
+}
 .st-brand-spec {
-  margin: auto 0 0;
+  margin: 0;
   padding-top: 10px;
   border-top: 1px dashed color-mix(in srgb, var(--st-teal) 18%, var(--st-line));
   color: var(--st-ink-3);

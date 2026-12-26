@@ -24,6 +24,8 @@ import {
   formatShortTime,
   formatTime,
   requestUrlOf,
+  sanitizeConfigUrl,
+  sanitizeLogUrl,
 } from "../format";
 import ConfirmDialog from "./ui/ConfirmDialog.vue";
 import EmptyState from "./ui/EmptyState.vue";
@@ -353,9 +355,8 @@ function matchesAppliedFilter(log: RequestLogRecord): boolean {
       log.clientIp,
       ipGeoText(log.clientIp),
       log.userAgent,
-      log.configUrl,
+      sanitizeConfigUrl(log.configUrl),
       log.path,
-      log.queryRaw,
       requestUrlOf(log),
       ...log.subIds,
       ...log.subUrls,
@@ -363,7 +364,7 @@ function matchesAppliedFilter(log: RequestLogRecord): boolean {
       log.backendName ?? "",
       log.errorMessage ?? "",
       log.shortCode ?? "",
-      log.resolvedUrl ?? "",
+      sanitizeLogUrl(log.resolvedUrl ?? ""),
     ]
       .join(" ")
       .toLowerCase();
@@ -716,14 +717,14 @@ onBeforeUnmount(() => {
             <div class="flex min-w-0 items-center gap-1.5">
               <span class="mono shrink-0 text-[11px] text-ink-3">{{ row.method }}</span>
               <el-tag v-if="row.shortCode" class="st-pill st-pill--accent st-pill--compact shrink-0">{{ t("短链") }}</el-tag>
-              <span class="mono truncate text-ink" :title="row.resolvedUrl || requestUrlOf(row)">{{ requestUrlOf(row) }}</span>
+              <span class="mono truncate text-ink" :title="sanitizeLogUrl(row.resolvedUrl || '') || requestUrlOf(row)">{{ requestUrlOf(row) }}</span>
             </div>
             <div
-              v-if="row.resolvedUrl"
+              v-if="row.resolvedUrl && sanitizeLogUrl(row.resolvedUrl)"
               class="mono mt-0.5 truncate text-[11px] text-ink-3"
-              :title="row.resolvedUrl"
+              :title="sanitizeLogUrl(row.resolvedUrl)"
             >
-              → {{ row.resolvedUrl }}
+              → {{ sanitizeLogUrl(row.resolvedUrl) }}
             </div>
           </div>
         </template>
@@ -803,7 +804,7 @@ onBeforeUnmount(() => {
             </template>
             <div class="st-mcard-request">
               <span class="st-mcard-method">{{ row.method }}</span>
-              <span class="st-mcard-url flex-1" :title="row.resolvedUrl || requestUrlOf(row)">
+              <span class="st-mcard-url flex-1" :title="sanitizeLogUrl(row.resolvedUrl || '') || requestUrlOf(row)">
                 {{ requestUrlOf(row) }}
               </span>
             </div>

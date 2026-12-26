@@ -287,10 +287,7 @@ impl ResponseCache {
     /// Single-flight gate: the first caller for a key becomes the leader, concurrent
     /// callers receive a watch receiver that resolves when the leader completes.
     pub fn begin_flight(self: &Arc<Self>, key: &str) -> FlightRole {
-        let mut flights = match self.flights.lock() {
-            Ok(g) => g,
-            Err(_) => return FlightRole::Waiter(watch::channel(None).1),
-        };
+        let mut flights = self.flights.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(rx) = flights.get(key) {
             return FlightRole::Waiter(rx.clone());
         }

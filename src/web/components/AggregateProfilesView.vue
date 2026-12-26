@@ -3,10 +3,10 @@ import { t } from "@shared/i18n";
 import type {
   AggNodeSort,
   AggProfileInput,
-  AggProfilePreviewResponse,
   AggProfileView,
   AggSourceView,
   RemoteConfigItem,
+  RemoteConfigTag,
 } from "@shared/types";
 import {
   BarChart3,
@@ -23,9 +23,11 @@ import {
   Share2,
   Trash2,
 } from "lucide-vue-next";
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, onMounted, reactive, ref } from "vue";
+import { internalRuleId, sameRuleConfigUrl, tagStyle } from "@shared/remoteConfig";
 import { api } from "../api";
 import { copyToClipboard } from "../clipboard";
+import { formatBytes, formatFullTime } from "../format";
 import { useCopyFeedback } from "../composables/useCopyFeedback";
 import AggExportDialog from "./AggExportDialog.vue";
 import AggNodesDialog from "./AggNodesDialog.vue";
@@ -37,6 +39,7 @@ import UiDialog from "./ui/UiDialog.vue";
 import UiPageLoading from "./ui/UiPageLoading.vue";
 import UiSegmented from "./ui/UiSegmented.vue";
 import UiSelect from "./ui/UiSelect.vue";
+import RuleConfigSelect from "./RuleConfigSelect.vue";
 import UiSwitch from "./ui/UiSwitch.vue";
 
 const emit = defineEmits<{
@@ -62,11 +65,9 @@ const togglingProfileIds = reactive(new Set<number>());
 const search = ref("");
 const statusFilter = ref("all");
 
-const CUSTOM_RULE_VALUE = "__custom__";
 
 const formOpen = ref(false);
 const editing = ref<AggProfileView | null>(null);
-const formRuleMode = ref("");
 const form = reactive({
   name: "",
   description: "",
@@ -76,18 +77,14 @@ const form = reactive({
   regionGroups: true,
   prefixSourceName: false,
   dedupNodes: false,
+  renameNodes: false,
+  keepNodeTraits: true,
   nodeSort: "default" as AggNodeSort,
   ruleConfigUrl: "",
   enabled: true,
 });
 const formError = ref("");
 const saving = ref(false);
-
-// Live preview inside create/edit dialog
-const previewLoading = ref(false);
-const previewData = ref<AggProfilePreviewResponse | null>(null);
-let previewTimer: ReturnType<typeof setTimeout> | null = null;
-let previewSeq = 0;
 
 const nodesDialog = reactive({
   open: false,
@@ -140,14 +137,12 @@ const sortOptions = computed(() => [
   { value: "name", label: t("按名称排序") },
 ]);
 
-const ruleSelectOptions = computed(() => [
-  { value: "", label: t("不使用规则（直接输出聚合节点）") },
-  ...remoteConfigs.value.map((item) => ({
-    value: item.url,
-    label: item.group ? `${item.group} · ${item.label}` : item.label,
-  })),
-  { value: CUSTOM_RULE_VALUE, label: t("自定义规则链接") },
-]);
+function ruleTagsForUrl(url: string): RemoteConfigTag[] {
+  const trimmed = url.trim();
+  if (!trimmed) return [];
+  const matched = remoteConfigs.value.find((item) => sameRuleConfigUrl(item.url, trimmed));
+  return matched?.tags ?? [];
+}
 
 const filteredProfiles = computed(() => {
   const q = search.value.trim().toLowerCase();
@@ -222,8 +217,58 @@ async function load(silent = false) {
 function ruleDisplayLabel(url: string): string {
   const trimmed = url.trim();
   if (!trimmed) return "";
-  const matched = remoteConfigs.value.find((item) => item.url === trimmed);
-  return matched ? matched.label : t("自定义规则");
+  const matched = remoteConfigs.value.find((item) => sameRuleConfigUrl(item.url, trimmed));
+  if (matched) return matched.label;
+  const id = internalRuleId(trimmed);
+  if (id) return t("内部规则引用 · {id}", { id });
+  return t("自定义规则");
+}
+
+function profileTraffic(profile: AggProfileView): {
+  used: number;
+  total: number;
+  remaining: number;
+  percent: number;
+} | null {
+  let total = 0;
+  let used = 0;
+  for (const source of linkedSources(profile)) {
+    if (source.total != null && source.total > 0) {
+      total += source.total;
+      used += (source.upload ?? 0) + (source.download ?? 0);
+    }
+  }
+  if (total <= 0) return null;
+  const remaining = Math.max(0, total - used);
+  return { used, total, remaining, percent: Math.min(100, Math.round((used / total) * 100)) };
+}
+
+function profileExpirePill(
+  profile: AggProfileView,
+): { label: string; className: string; title: string } | null {
+  let earliest: number | null = null;
+  for (const source of linkedSources(profile)) {
+    if (source.expireAt != null && source.expireAt > 0) {
+      earliest = earliest == null ? source.expireAt : Math.min(earliest, source.expireAt);
+    }
+  }
+  if (earliest == null) return null;
+  const ms = earliest * 1000;
+  const diff = ms - Date.now();
+  const title = formatFullTime(ms);
+  if (diff <= 0) return { label: t("已过期"), className: "st-pill--danger", title };
+  const days = Math.ceil(diff / 86_400_000);
+  if (days <= 1) return { label: t("不足 1 天"), className: "st-pill--warn", title };
+  if (days <= 7) {
+    return { label: t("{count} 天后到期", { count: days }), className: "st-pill--warn", title };
+  }
+  return { label: t("剩余 {count} 天", { count: days }), className: "st-pill--ok", title };
+}
+
+function trafficTone(percent: number): string {
+  if (percent >= 90) return "is-danger";
+  if (percent >= 75) return "is-warn";
+  return "";
 }
 
 function quickProfileUrl(profile: AggProfileView): string {
@@ -340,102 +385,27 @@ async function refreshProfileSources(profile: AggProfileView) {
   }
 }
 
-function clearPreviewTimer() {
-  if (previewTimer !== null) {
-    clearTimeout(previewTimer);
-    previewTimer = null;
-  }
-}
-
-async function runPreview() {
-  if (!formOpen.value) return;
-  if (form.sourceIds.length === 0) {
-    previewData.value = null;
-    previewLoading.value = false;
-    return;
-  }
-  const seq = ++previewSeq;
-  previewLoading.value = true;
-  try {
-    const res = await api.previewAggProfile({
-      sourceIds: [...form.sourceIds],
-      includeKeywords: form.includeKeywords,
-      excludeKeywords: form.excludeKeywords,
-      regionGroups: form.regionGroups,
-      prefixSourceName: form.prefixSourceName,
-      dedupNodes: form.dedupNodes,
-      nodeSort: form.nodeSort,
-    });
-    if (seq === previewSeq) previewData.value = res;
-  } catch {
-    if (seq === previewSeq) previewData.value = null;
-  } finally {
-    if (seq === previewSeq) previewLoading.value = false;
-  }
-}
-
-function schedulePreview() {
-  clearPreviewTimer();
-  previewTimer = setTimeout(() => {
-    void runPreview();
-  }, 300);
-}
-
-watch(
-  [
-    () => form.sourceIds.join(","),
-    () => form.includeKeywords,
-    () => form.excludeKeywords,
-    () => form.regionGroups,
-    () => form.prefixSourceName,
-    () => form.dedupNodes,
-    () => form.nodeSort,
-  ],
-  () => {
-    if (formOpen.value) schedulePreview();
-  },
-);
-
-function syncFormRuleMode(url: string) {
-  const trimmed = url.trim();
-  if (!trimmed) {
-    formRuleMode.value = "";
-    return;
-  }
-  formRuleMode.value = remoteConfigs.value.some((item) => item.url === trimmed)
-    ? trimmed
-    : CUSTOM_RULE_VALUE;
-}
-
-function onFormRuleModeChange(mode: string) {
-  formRuleMode.value = mode;
-  if (mode === "") {
-    form.ruleConfigUrl = "";
-  } else if (mode !== CUSTOM_RULE_VALUE) {
-    form.ruleConfigUrl = mode;
-  }
-}
-
 function openCreate() {
   editing.value = null;
+  const fallbackRule =
+    remoteConfigs.value.find((item) => item.isDefault)?.url ?? remoteConfigs.value[0]?.url ?? "";
   Object.assign(form, {
     name: "",
     description: "",
     sourceIds: sources.value.filter((source) => source.enabled).map((source) => source.id),
     includeKeywords: "",
     excludeKeywords: "",
-    regionGroups: true,
+    regionGroups: false,
     prefixSourceName: false,
     dedupNodes: false,
+    renameNodes: false,
+    keepNodeTraits: true,
     nodeSort: "default",
-    ruleConfigUrl: "",
+    ruleConfigUrl: fallbackRule,
     enabled: true,
   });
-  syncFormRuleMode("");
   formError.value = "";
-  previewData.value = null;
   formOpen.value = true;
-  void runPreview();
 }
 
 function openEdit(profile: AggProfileView) {
@@ -449,20 +419,18 @@ function openEdit(profile: AggProfileView) {
     regionGroups: profile.regionGroups,
     prefixSourceName: profile.prefixSourceName,
     dedupNodes: profile.dedupNodes,
+    renameNodes: profile.renameNodes === true,
+    keepNodeTraits: profile.keepNodeTraits !== false,
     nodeSort: profile.nodeSort || "default",
     ruleConfigUrl: profile.ruleConfigUrl || "",
     enabled: profile.enabled,
   });
-  syncFormRuleMode(profile.ruleConfigUrl || "");
   formError.value = "";
-  previewData.value = null;
   formOpen.value = true;
-  void runPreview();
 }
 
 function closeForm() {
   if (saving.value) return;
-  clearPreviewTimer();
   formOpen.value = false;
 }
 
@@ -485,17 +453,23 @@ async function submitForm() {
     formError.value = t("请填写聚合分组名称");
     return;
   }
+  if (!form.ruleConfigUrl.trim()) {
+    formError.value = t("请选择默认分流规则");
+    return;
+  }
   const payload: AggProfileInput = {
     name,
     description: form.description.trim(),
     sourceIds: [...form.sourceIds],
     includeKeywords: form.includeKeywords,
     excludeKeywords: form.excludeKeywords,
-    regionGroups: form.regionGroups,
+    regionGroups: false,
     prefixSourceName: form.prefixSourceName,
     dedupNodes: form.dedupNodes,
+    renameNodes: form.renameNodes,
+    keepNodeTraits: form.keepNodeTraits,
     nodeSort: form.nodeSort,
-    ruleConfigUrl: formRuleMode.value === "" ? "" : form.ruleConfigUrl.trim(),
+    ruleConfigUrl: form.ruleConfigUrl.trim(),
     enabled: form.enabled,
   };
   saving.value = true;
@@ -504,7 +478,6 @@ async function submitForm() {
     const saved = editing.value
       ? await api.updateAggProfile(editing.value.id, payload)
       : await api.createAggProfile(payload);
-    clearPreviewTimer();
     formOpen.value = false;
     emit(
       "notify",
@@ -558,9 +531,6 @@ onMounted(() => {
   void load();
 });
 
-onBeforeUnmount(() => {
-  clearPreviewTimer();
-});
 </script>
 
 <template>
@@ -730,17 +700,51 @@ onBeforeUnmount(() => {
                   </p>
                 </div>
               </div>
-              <UiSwitch
-                :model-value="profile.enabled"
-                :disabled="togglingProfileIds.has(profile.id)"
-                :label="profile.enabled ? t('停用分组') : t('启用分组')"
-                @update:model-value="(val) => toggleEnabled(profile, Boolean(val))"
-              />
+              <div class="flex flex-col items-end gap-1">
+                <UiSwitch
+                  :model-value="profile.enabled"
+                  :disabled="togglingProfileIds.has(profile.id)"
+                  :label="profile.enabled ? t('停用分组') : t('启用分组')"
+                  @update:model-value="(val) => toggleEnabled(profile, Boolean(val))"
+                />
+                <span
+                  class="text-[10.5px] font-medium leading-none"
+                  :class="profile.enabled ? 'text-ok' : 'text-ink-3'"
+                >
+                  {{ profile.enabled ? t("已启用") : t("已停用") }}
+                </span>
+              </div>
             </div>
 
             <p v-if="profile.description" class="mt-2 truncate text-[11.5px] text-ink-2" :title="profile.description">
               {{ profile.description }}
             </p>
+            <div v-if="profileTraffic(profile)" class="st-agg-traffic mt-2.5">
+              <div class="flex items-center justify-between gap-2 text-[11px] text-ink-2">
+                <span class="mono">
+                  {{ formatBytes(profileTraffic(profile)?.used ?? 0) }} /
+                  {{ formatBytes(profileTraffic(profile)?.total ?? 0) }}
+                </span>
+                <span>{{ t("剩余 {size}", { size: formatBytes(profileTraffic(profile)?.remaining ?? 0) }) }}</span>
+              </div>
+              <div class="st-agg-traffic-bar">
+                <span
+                  :style="{ width: `${profileTraffic(profile)?.percent ?? 0}%` }"
+                  :class="trafficTone(profileTraffic(profile)?.percent ?? 0)"
+                />
+              </div>
+              <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+                <el-tag
+                  v-if="profileExpirePill(profile)"
+                  class="st-pill st-pill--compact"
+                  :class="profileExpirePill(profile)?.className"
+                  :title="profileExpirePill(profile)?.title"
+                >
+                  {{ profileExpirePill(profile)?.label }}
+                </el-tag>
+                <span class="text-[10.5px] text-ink-3">{{ t("按关联源合计") }}</span>
+              </div>
+            </div>
 
             <!-- Hero metric row -->
             <div class="mt-3.5 flex flex-wrap items-center justify-between gap-2">
@@ -759,9 +763,19 @@ onBeforeUnmount(() => {
                 <el-tag v-if="profile.prefixSourceName" class="st-pill st-pill--compact">{{ t("前缀") }}</el-tag>
                 <el-tag v-if="profile.dedupNodes" class="st-pill st-pill--compact st-pill--accent">{{ t("去重") }}</el-tag>
                 <el-tag v-if="nodeSortLabel(profile.nodeSort)" class="st-pill st-pill--compact">{{ nodeSortLabel(profile.nodeSort) }}</el-tag>
-                <el-tag v-if="profile.ruleConfigUrl" class="st-pill st-pill--compact st-pill--accent" :title="profile.ruleConfigUrl">
-                  {{ ruleDisplayLabel(profile.ruleConfigUrl) }}
-                </el-tag>
+                <template v-if="profile.ruleConfigUrl">
+                  <el-tag class="st-pill st-pill--compact st-pill--accent" :title="internalRuleId(profile.ruleConfigUrl) ? ruleDisplayLabel(profile.ruleConfigUrl) : profile.ruleConfigUrl">
+                    {{ ruleDisplayLabel(profile.ruleConfigUrl) }}
+                  </el-tag>
+                  <span
+                    v-for="tag in ruleTagsForUrl(profile.ruleConfigUrl)"
+                    :key="tag.text"
+                    class="st-rule-tag"
+                    :style="tagStyle(tag.color)"
+                  >
+                    {{ tag.text }}
+                  </span>
+                </template>
               </div>
             </div>
 
@@ -895,7 +909,7 @@ onBeforeUnmount(() => {
     <UiDialog
       :open="formOpen"
       :title="editing ? t('编辑聚合分组') : t('新建聚合分组')"
-      :description="t('配置订阅源、过滤与处理规则，下方实时预览输出节点')"
+      :description="t('配置订阅源、过滤与处理规则，保存后按所选分流规则输出')"
       size="lg"
       @update:open="(value) => !value && closeForm()"
     >
@@ -985,13 +999,6 @@ onBeforeUnmount(() => {
         <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <div class="flex items-center justify-between gap-3 rounded-field border border-line bg-soft px-3 py-2.5">
             <div>
-              <p class="text-xs font-medium text-ink">{{ t("自动地区分组") }}</p>
-              <p class="st-hint !mb-0 !mt-0.5">{{ t("生成地区 Clash 策略组") }}</p>
-            </div>
-            <UiSwitch v-model="form.regionGroups" :label="t('自动地区分组')" />
-          </div>
-          <div class="flex items-center justify-between gap-3 rounded-field border border-line bg-soft px-3 py-2.5">
-            <div>
               <p class="text-xs font-medium text-ink">{{ t("源名前缀") }}</p>
               <p class="st-hint !mb-0 !mt-0.5">{{ t("节点前追加 [订阅源名]") }}</p>
             </div>
@@ -1004,15 +1011,32 @@ onBeforeUnmount(() => {
             </div>
             <UiSwitch v-model="form.dedupNodes" :label="t('智能去重')" />
           </div>
-          <div class="flex items-center justify-between gap-3 rounded-field border border-line bg-soft px-3 py-2.5">
-            <div>
-              <p class="text-xs font-medium text-ink">{{ t("启用分组") }}</p>
-              <p class="st-hint !mb-0 !mt-0.5">{{ t("停用后链接返回 404") }}</p>
-            </div>
-            <UiSwitch v-model="form.enabled" :label="t('启用分组')" />
-          </div>
         </div>
 
+        <div class="rounded-field border border-line bg-soft px-3 py-2.5">
+          <div class="flex items-center justify-between gap-3">
+            <div>
+              <p class="text-xs font-medium text-ink">{{ t("自动重命名节点") }}</p>
+              <p class="st-hint !mb-0 !mt-0.5">
+                {{ t("按「地区 + 序号 + 特性词」重写节点名，原机场名与倍率等会被丢弃。") }}
+              </p>
+            </div>
+            <UiSwitch v-model="form.renameNodes" :label="t('自动重命名节点')" />
+          </div>
+          <div
+            v-if="form.renameNodes"
+            class="mt-2.5 flex items-center justify-between gap-3 border-t border-line pt-2.5"
+          >
+            <div>
+              <p class="text-xs font-medium text-ink">{{ t("保留特性词") }}</p>
+              <p class="st-hint !mb-0 !mt-0.5">{{ t("从原名提取家宽 / 专线 / 高速 / 优选等关键词，最多保留两个。") }}</p>
+            </div>
+            <UiSwitch v-model="form.keepNodeTraits" :label="t('保留特性词')" />
+          </div>
+          <p v-if="form.renameNodes" class="st-hint">
+            {{ t("示例：🇭🇰 香港 01 · 家宽 · 高速；无法识别地区时显示为「节点 02」。") }}
+          </p>
+        </div>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label class="st-label">{{ t("节点排序") }}</label>
@@ -1024,62 +1048,15 @@ onBeforeUnmount(() => {
             />
           </div>
           <div>
-            <label class="st-label">{{ t("默认分流规则（可选）") }}</label>
-            <UiSelect
-              :model-value="formRuleMode"
-              :options="ruleSelectOptions"
+            <label class="st-label st-label--required">{{ t("默认分流规则") }}</label>
+            <RuleConfigSelect
+              v-model="form.ruleConfigUrl"
+              :items="remoteConfigs"
+              :placeholder="t('选择或输入规则地址')"
               :aria-label="t('默认分流规则')"
-              @update:model-value="onFormRuleModeChange"
             />
           </div>
         </div>
-        <div v-if="formRuleMode === CUSTOM_RULE_VALUE">
-          <label class="st-label">{{ t("自定义规则链接") }}</label>
-          <el-input
-            v-model="form.ruleConfigUrl"
-            class="mono"
-            :placeholder="t('输入自定义规则链接，如 https://example.com/rules.ini')"
-            spellcheck="false"
-          />
-          <p class="st-hint">{{ t("支持 http(s):// 规则链接或本站 /__sg/rules/ 路径；导出时仍可临时更换。") }}</p>
-        </div>
-
-        <!-- Live preview panel -->
-        <section class="rounded-card border border-line bg-soft p-3">
-          <div class="flex flex-wrap items-center gap-2 text-xs">
-            <span class="font-semibold text-ink">{{ t("实时预览") }}</span>
-            <span v-if="previewLoading" class="text-ink-3">{{ t("计算中...") }}</span>
-            <template v-else-if="previewData">
-              <el-tag class="st-pill st-pill--compact st-pill--ok mono">
-                {{ t("输出 {count} / {raw}", { count: previewData.total, raw: previewData.totalRaw }) }}
-              </el-tag>
-              <el-tag v-if="previewData.dedupedCount > 0" class="st-pill st-pill--compact st-pill--accent mono">
-                {{ t("去重 {count}", { count: previewData.dedupedCount }) }}
-              </el-tag>
-            </template>
-            <span v-else class="text-ink-3">{{ t("选择订阅源后显示预览") }}</span>
-          </div>
-
-          <div v-if="previewData && previewData.regions.length > 0" class="mt-2 flex flex-wrap gap-1.5">
-            <span
-              v-for="region in previewData.regions"
-              :key="region.name"
-              class="rounded-full border border-line bg-surface px-2 py-0.5 text-[10.5px] text-ink-2"
-            >
-              {{ region.name }} · {{ region.count }}
-            </span>
-          </div>
-
-          <div v-if="previewData && previewData.protocols.length > 0" class="mt-2 flex flex-wrap gap-1.5">
-            <span
-              v-for="proto in previewData.protocols"
-              :key="proto.name"
-              class="mono rounded border border-line bg-surface px-1.5 py-0.5 text-[10.5px] uppercase text-ink-3"
-            >
-              {{ proto.name }} {{ proto.count }}
-            </span>
-          </div>
-        </section>
       </form>
       <template #footer>
         <UiButton variant="quiet" size="sm" :disabled="saving" @click="closeForm">{{ t("取消") }}</UiButton>
@@ -1102,6 +1079,35 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+
+.st-agg-traffic {
+  display: grid;
+  gap: 4px;
+}
+
+.st-agg-traffic-bar {
+  position: relative;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--st-bg-soft);
+}
+
+.st-agg-traffic-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--st-brand);
+  transition: width 0.3s var(--st-ease);
+}
+
+.st-agg-traffic-bar > span.is-warn {
+  background: var(--st-warn);
+}
+
+.st-agg-traffic-bar > span.is-danger {
+  background: var(--st-danger);
+}
 .st-agg-toolbar {
   display: flex;
   flex-wrap: wrap;

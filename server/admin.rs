@@ -20,7 +20,7 @@ use crate::app::AppState;
 use crate::backend_adapter::BackendAdapterKind;
 use crate::auth::{
     REMEMBER_TTL_MS, REMEMBER_TTL_SECS, SESSION_COOKIE, base32_encode, generate_totp_secret_hex,
-    sha256_hex, totp_otpauth_uri, verify_totp_code,
+    sha256_hex, totp_otpauth_uri,
 };
 use crate::db::{ConfigImportBackend, ConfigImportPlan, LogQueryFilter, now_ms};
 use crate::geo::normalize_geo_settings;
@@ -37,7 +37,7 @@ use crate::short_links::{
     find_source_cycle_for_target, normalize_admin_short_link_target, normalize_public_base_url,
     normalize_ttl_days, own_gateway_authorities, sanitize_short_link_note, short_link_expiry,
 };
-use crate::upstream::{Backend, encrypt_token, probe_backend};
+use crate::upstream::{Backend, probe_backend};
 
 fn err_response(status: StatusCode, msg: &str) -> Response {
     let msg = crate::i18n::localize(msg);
@@ -134,8 +134,14 @@ fn cookie_token(headers: &HeaderMap) -> Option<String> {
 
 /// Mark the session cookie Secure when the admin console is reached through a
 /// trusted HTTPS reverse proxy (X-Forwarded-Proto: https).
-pub(crate) fn secure_cookie_suffix(headers: &HeaderMap, state: &AppState) -> &'static str {
-    let https = state.get_settings().trust_proxy
+pub(crate) fn secure_cookie_suffix(
+    headers: &HeaderMap,
+    state: &AppState,
+    peer_ip: Option<std::net::IpAddr>,
+) -> &'static str {
+    let peer_trusted = state.get_settings().trust_proxy
+        && peer_ip.is_some_and(|ip| state.get_trusted_proxies().contains(ip));
+    let https = peer_trusted
         && headers
             .get("x-forwarded-proto")
             .and_then(|v| v.to_str().ok())
@@ -151,8 +157,14 @@ struct CookieSession {
     remember: bool,
 }
 
-fn session_cookie(token: &str, max_age: u64, headers: &HeaderMap, state: &AppState) -> String {
-    let secure = secure_cookie_suffix(headers, state);
+fn session_cookie(
+    token: &str,
+    max_age: u64,
+    headers: &HeaderMap,
+    state: &AppState,
+    peer_ip: Option<std::net::IpAddr>,
+) -> String {
+    let secure = secure_cookie_suffix(headers, state, peer_ip);
     format!("{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}{secure}")
 }
 
@@ -162,8 +174,11 @@ fn attach_session_cookie(
     max_age: u64,
     headers: &HeaderMap,
     state: &AppState,
+    peer_ip: Option<std::net::IpAddr>,
 ) {
-    if let Ok(value) = HeaderValue::from_str(&session_cookie(token, max_age, headers, state)) {
+    if let Ok(value) =
+        HeaderValue::from_str(&session_cookie(token, max_age, headers, state, peer_ip))
+    {
         res.headers_mut().insert(header::SET_COOKIE, value);
     }
 }
@@ -203,6 +218,10 @@ fn bearer_token(headers: &HeaderMap) -> Option<&str> {
 fn authenticated_expiry(headers: &HeaderMap, state: &AppState) -> Option<Option<i64>> {
     if let Some(session) = cookie_session(headers, state) {
         return Some(Some(session.expires_at));
+    }
+    // Reject password-as-Bearer whenever TOTP 2FA is enabled so 2FA cannot be bypassed.
+    if state.totp_enabled() {
+        return None;
     }
     if let Some(token) = bearer_token(headers)
         && state.verify_admin_password(token)
@@ -257,6 +276,9 @@ fn verify_bearer_with_limit(
             &format!("认证失败次数过多，请 {retry_after} 秒后再试"),
         ));
     }
+    if state.totp_enabled() {
+        return Ok(false);
+    }
     if state.verify_admin_password(&token) {
         state.sessions.clear_login_failures(&ip);
         return Ok(true);
@@ -286,7 +308,7 @@ pub async fn require_admin_auth(
 
 pub(crate) fn audit(
     state: &AppState,
-    headers: Option<&HeaderMap>,
+    _headers: Option<&HeaderMap>,
     ip: &str,
     action: &str,
     target: &str,
@@ -295,12 +317,7 @@ pub(crate) fn audit(
     let ip_value = if !ip.is_empty() {
         ip.to_string()
     } else {
-        headers
-            .and_then(|h| h.get("x-forwarded-for"))
-            .and_then(|v| v.to_str().ok())
-            .map(|s| s.split(',').next().unwrap_or(s).trim().to_string())
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "admin".into())
+        "admin".into()
     };
     let _ = state
         .db
@@ -341,11 +358,12 @@ pub async fn me(
                 REMEMBER_TTL_SECS,
                 &headers,
                 &state,
+                Some(addr.ip()),
             ));
         } else {
             state.sessions.remove_session(&session.token);
             auth = None;
-            refreshed_cookie = Some(session_cookie("", 0, &headers, &state));
+            refreshed_cookie = Some(session_cookie("", 0, &headers, &state, Some(addr.ip())));
         }
     }
 
@@ -422,7 +440,7 @@ pub async fn login(
     let trimmed_candidate = candidate.trim();
     let matched_password = if state.verify_admin_password(candidate) {
         candidate
-    } else if state.verify_admin_password(trimmed_candidate) {
+    } else if trimmed_candidate != candidate && state.verify_admin_password(trimmed_candidate) {
         trimmed_candidate
     } else {
         state.sessions.record_login_failure(&ip);
@@ -483,12 +501,16 @@ pub async fn login(
     .into_response();
     res.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    attach_session_cookie(&mut res, &token, max_age, &headers, &state);
+    attach_session_cookie(&mut res, &token, max_age, &headers, &state, Some(addr.ip()));
     audit(&state, Some(&headers), &ip, "login.success", "", "");
     res
 }
 
-pub async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
+pub async fn logout(
+    State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
     if let Some(token) = cookie_token(&headers) {
         state.sessions.remove_session(&token);
         let _ = state.db.delete_remember_token(&sha256_hex(&token));
@@ -496,7 +518,7 @@ pub async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Respon
     let mut res = Json(json!({ "ok": true })).into_response();
     res.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    attach_session_cookie(&mut res, "", 0, &headers, &state);
+    attach_session_cookie(&mut res, "", 0, &headers, &state, Some(addr.ip()));
     res
 }
 
@@ -509,11 +531,19 @@ pub struct ChangePasswordBody {
 
 pub async fn change_password(
     State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(body): Json<ChangePasswordBody>,
 ) -> Response {
     if let Some(r) = require_auth(&headers, &state) {
         return r;
+    }
+    let ip = admin_request_ip(&headers, Some(addr), &state);
+    if let Some(retry_after) = state.sessions.login_retry_after_secs(&ip) {
+        return retry_after_response(
+            retry_after,
+            &format!("认证失败次数过多，请 {retry_after} 秒后再试"),
+        );
     }
     let was_remember = cookie_session(&headers, &state)
         .map(|session| session.remember)
@@ -535,16 +565,18 @@ pub async fn change_password(
         && (current_raw == current_password
             || !state.verify_admin_password(&current_password))
     {
+        state.sessions.record_login_failure(&ip);
         audit(
             &state,
             Some(&headers),
-            "",
+            &ip,
             "password.change.failure",
             "admin",
             "current password mismatch",
         );
         return err_response(StatusCode::UNAUTHORIZED, "当前密码不正确");
     }
+    state.sessions.clear_login_failures(&ip);
     if let Err(error) = state.update_admin_password(&new_password) {
         return err_response(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -583,7 +615,7 @@ pub async fn change_password(
     let mut res = Json(json!({ "ok": true, "expiresAt": expires_at })).into_response();
     res.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    attach_session_cookie(&mut res, &token, max_age, &headers, &state);
+    attach_session_cookie(&mut res, &token, max_age, &headers, &state, Some(addr.ip()));
     audit(
         &state,
         Some(&headers),
@@ -634,11 +666,19 @@ pub async fn totp_setup_handler(State(state): State<AppState>, headers: HeaderMa
 
 pub async fn totp_enable_handler(
     State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(body): Json<TotpCodeBody>,
 ) -> Response {
     if let Some(r) = require_auth(&headers, &state) {
         return r;
+    }
+    let ip = admin_request_ip(&headers, Some(addr), &state);
+    if let Some(retry_after) = state.sessions.login_retry_after_secs(&ip) {
+        return retry_after_response(
+            retry_after,
+            &format!("认证失败次数过多，请 {retry_after} 秒后再试"),
+        );
     }
     if state.totp_enabled() {
         return err_response(StatusCode::BAD_REQUEST, "两步验证已启用");
@@ -647,14 +687,19 @@ pub async fn totp_enable_handler(
         return err_response(StatusCode::BAD_REQUEST, "请先获取两步验证密钥");
     };
     let now_secs = (now_ms() / 1000) as u64;
-    if !verify_totp_code(&secret, &body.code, now_secs) {
+    let Some(step) = crate::auth::verify_totp_code_step(&secret, &body.code, now_secs) else {
+        state.sessions.record_login_failure(&ip);
+        return err_response(StatusCode::BAD_REQUEST, "验证码不正确或已过期");
+    };
+    if !state.sessions.accept_totp_step(step) {
         return err_response(StatusCode::BAD_REQUEST, "验证码不正确或已过期");
     }
+    state.sessions.clear_login_failures(&ip);
     if let Err(e) = state.save_totp_secret(&secret) {
         return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
     }
     state.set_pending_totp_secret(None);
-    audit(&state, Some(&headers), "", "security.totp.enable", "admin", "");
+    audit(&state, Some(&headers), &ip, "security.totp.enable", "admin", "");
     Json(json!({ "ok": true, "enabled": true })).into_response()
 }
 
@@ -668,25 +713,36 @@ pub struct TotpDisableBody {
 
 pub async fn totp_disable_handler(
     State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(body): Json<TotpDisableBody>,
 ) -> Response {
     if let Some(r) = require_auth(&headers, &state) {
         return r;
     }
+    let ip = admin_request_ip(&headers, Some(addr), &state);
+    if let Some(retry_after) = state.sessions.login_retry_after_secs(&ip) {
+        return retry_after_response(
+            retry_after,
+            &format!("认证失败次数过多，请 {retry_after} 秒后再试"),
+        );
+    }
     if !state.verify_admin_password(&body.current_password) {
+        state.sessions.record_login_failure(&ip);
         return err_response(StatusCode::BAD_REQUEST, "当前密码不正确");
     }
     if !state.totp_enabled() {
         return err_response(StatusCode::BAD_REQUEST, "两步验证未启用");
     }
     if !state.verify_totp_now(&body.code) {
+        state.sessions.record_login_failure(&ip);
         return err_response(StatusCode::BAD_REQUEST, "两步验证码不正确");
     }
+    state.sessions.clear_login_failures(&ip);
     if let Err(e) = state.clear_totp_secret() {
         return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
     }
-    audit(&state, Some(&headers), "", "security.totp.disable", "admin", "");
+    audit(&state, Some(&headers), &ip, "security.totp.disable", "admin", "");
     Json(json!({ "ok": true, "enabled": false })).into_response()
 }
 
@@ -1376,6 +1432,7 @@ pub async fn list_short_links_handler(
 
 pub async fn create_short_link_handler(
     State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(input): Json<ShortLinkCreateInput>,
 ) -> Response {
@@ -1386,9 +1443,12 @@ pub async fn create_short_link_handler(
     if let Ok(normalized) = normalize_admin_short_link_target(&input.target_path)
         && !normalized.starts_with("/agg/")
     {
+        let peer_trusted_proxy =
+            settings.trust_proxy && state.get_trusted_proxies().contains(addr.ip());
         let own = own_gateway_authorities(
             &headers,
             &settings,
+            peer_trusted_proxy,
             Some(&state.config.host),
             Some(state.config.port),
         );
@@ -1632,7 +1692,7 @@ pub async fn proxy_check(
             }
             Err(err) => {
                 exit.elapsed_ms = started.elapsed().as_millis() as u64;
-                exit.error = describe_proxy_check_error(&err);
+                exit.error = describe_proxy_check_error(err);
             }
         }
     }
@@ -1670,14 +1730,14 @@ fn parse_echo_ip(source: &str, body: &str) -> Option<String> {
         .map(|ip| ip.to_string())
 }
 
-fn describe_proxy_check_error(err: &reqwest::Error) -> String {
+fn describe_proxy_check_error(err: reqwest::Error) -> String {
     if err.is_timeout() {
         return format!("连接超时（{} 秒）", PROXY_CHECK_TIMEOUT_SECS);
     }
     if err.is_connect() {
         return "无法连接代理或目标".into();
     }
-    format!("请求失败：{}", err)
+    format!("请求失败：{}", err.without_url())
 }
 
 pub async fn get_settings(State(state): State<AppState>, headers: HeaderMap) -> Response {
@@ -1899,6 +1959,7 @@ pub async fn save_settings(
         return err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
     }
     state.set_settings(body.clone());
+    state.cache.purge();
     audit(
         &state,
         Some(&headers),
@@ -1968,9 +2029,10 @@ fn validate_backend_url(raw: &str) -> Result<String, String> {
 
 pub(crate) fn reload_pool_from_db(state: &AppState) -> Result<(), String> {
     let records = state.db.list_backends().map_err(|e| e.to_string())?;
+    let store = state.db.secure_store();
     let backends = records
         .into_iter()
-        .map(|r| Backend::from_record(r, state.config.secret_key.as_deref()))
+        .map(|r| Backend::from_record_with_store(r, state.config.secret_key.as_deref(), Some(&store)))
         .collect();
     let routing = state.pool.routing();
     state.pool.reload(backends, routing.as_ref().clone());
@@ -2018,7 +2080,7 @@ pub async fn create_backend_handler(
         Err(e) => return err_response(StatusCode::BAD_REQUEST, &e),
     };
     let token_plain = body.token.unwrap_or_default().trim().to_string();
-    let encrypted = encrypt_token(&token_plain, state.config.secret_key.as_deref());
+    let encrypted = state.encrypt_secret(&token_plain);
     let weight = body.weight.unwrap_or(1).clamp(1, 100);
     let enabled = body.enabled.unwrap_or(true);
     let drain = body.drain.unwrap_or(false);
@@ -2110,7 +2172,7 @@ pub async fn update_backend_handler(
         if trimmed.is_empty() {
             record.token.clear();
         } else {
-            record.token = encrypt_token(trimmed, state.config.secret_key.as_deref());
+            record.token = state.encrypt_secret(trimmed);
         }
     }
     if let Some(weight) = body.weight {
@@ -2378,6 +2440,7 @@ pub async fn export_config_handler(
                 "drain": b.drain,
                 "timeoutMs": b.timeout_ms,
                 "tags": b.tags,
+                "adapter": b.adapter_kind.as_str(),
             });
             if include_secrets && !b.token.is_empty() {
                 obj["token"] = json!(b.token);
@@ -2439,7 +2502,6 @@ pub async fn import_config_handler(
     if !has_backends && !has_routing && !has_settings && !has_blacklist && !has_alerts {
         return err_response(StatusCode::BAD_REQUEST, "配置文件中没有可导入的配置项");
     }
-    let secret = state.config.secret_key.as_deref();
 
     let backends = if let Some(value) = obj.get("backends").filter(|v| !v.is_null()) {
         let Some(arr) = value.as_array() else {
@@ -2474,7 +2536,7 @@ pub async fn import_config_handler(
                 .and_then(|v| v.as_str())
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-                .map(|t| encrypt_token(t, secret));
+                .map(|t| state.encrypt_secret(t));
             let weight = o
                 .get("weight")
                 .and_then(|v| v.as_u64())
@@ -2494,6 +2556,13 @@ pub async fn import_config_handler(
                 .chars()
                 .take(200)
                 .collect();
+            let adapter = o
+                .get("adapter")
+                .and_then(|v| v.as_str())
+                .and_then(BackendAdapterKind::parse)
+                .unwrap_or(BackendAdapterKind::Subconverter)
+                .as_str()
+                .to_string();
             list.push(ConfigImportBackend {
                 name,
                 url,
@@ -2503,6 +2572,7 @@ pub async fn import_config_handler(
                 drain,
                 timeout_ms,
                 tags,
+                adapter,
             });
         }
         Some(list)
@@ -2532,9 +2602,55 @@ pub async fn import_config_handler(
                 settings.sub_id_rate_limit_max = settings.sub_id_rate_limit_max.clamp(1, 100_000);
                 settings.sub_id_rate_limit_window_sec =
                     settings.sub_id_rate_limit_window_sec.clamp(1, 3600);
+                settings.short_link_default_ttl_days = settings
+                    .short_link_default_ttl_days
+                    .clamp(1, SHORT_LINK_MAX_TTL_DAYS);
+                settings.short_link_create_per_minute =
+                    settings.short_link_create_per_minute.clamp(1, 1_000);
                 settings.agg_default_refresh_minutes = settings
                     .agg_default_refresh_minutes
                     .clamp(MIN_AGG_REFRESH_MINUTES, MAX_AGG_REFRESH_MINUTES);
+                match normalize_public_base_url(&settings.short_link_public_base_url) {
+                    Ok(url) => settings.short_link_public_base_url = url,
+                    Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+                }
+                match normalize_public_base_url(&settings.node_mask_public_base_url) {
+                    Ok(url) => settings.node_mask_public_base_url = url,
+                    Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+                }
+                match normalize_public_base_url(&settings.public_base_url) {
+                    Ok(url) => settings.public_base_url = url,
+                    Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+                }
+                settings.builtin_fetch_mode =
+                    match crate::builtin_rules::normalize_fetch_mode(&settings.builtin_fetch_mode) {
+                        Ok(mode) => mode,
+                        Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+                    };
+                settings.region_policy_conflict =
+                    match settings.region_policy_conflict.trim().to_ascii_lowercase().as_str() {
+                        "geo_first" => "geo_first".into(),
+                        "name_first" | "" => "name_first".into(),
+                        _ => {
+                            return err_response(
+                                StatusCode::BAD_REQUEST,
+                                "地区识别冲突策略无效（支持 name_first / geo_first）",
+                            );
+                        }
+                    };
+                settings.region_priority = match crate::regions::normalize_priority_codes(
+                    std::mem::take(&mut settings.region_priority),
+                ) {
+                    Ok(codes) => codes,
+                    Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+                };
+                settings.rule_postprocess =
+                    match crate::region_policy::normalize_rule_postprocess(std::mem::take(
+                        &mut settings.rule_postprocess,
+                    )) {
+                        Ok(profile) => profile,
+                        Err(msg) => return err_response(StatusCode::BAD_REQUEST, &msg),
+                    };
                 settings.version_provider = sanitize_version_provider(&settings.version_provider);
                 settings.brand_name = sanitize_brand_name(&settings.brand_name);
                 settings.default_subscription_name =

@@ -25,12 +25,19 @@ fn derive_key(secret: &str) -> [u8; 32] {
     key
 }
 
-pub fn encrypt_token(plain: &str, secret: Option<&str>) -> String {
+pub fn encrypt_token_with_store(
+    plain: &str,
+    secret: Option<&str>,
+    store: Option<&crate::secure_store::SecureStore>,
+) -> String {
     if plain.is_empty() {
         return String::new();
     }
     let Some(secret) = secret.filter(|s| !s.is_empty()) else {
-        return plain.to_string();
+        if let Some(store) = store {
+            return store.encrypt(plain);
+        }
+        return crate::secure_store::encrypt_current(plain);
     };
     let cipher = Aes256Gcm::new_from_slice(&derive_key(secret)).expect("32-byte key");
     let mut nonce_bytes = [0u8; 12];
@@ -46,32 +53,46 @@ pub fn encrypt_token(plain: &str, secret: Option<&str>) -> String {
     }
 }
 
-pub fn decrypt_token(stored: &str, secret: Option<&str>) -> String {
+pub fn decrypt_token_with_store(
+    stored: &str,
+    secret: Option<&str>,
+    store: Option<&crate::secure_store::SecureStore>,
+) -> String {
     if stored.is_empty() {
         return String::new();
     }
     if !stored.starts_with(ENC_PREFIX) {
         return stored.to_string();
     }
-    let Some(secret) = secret.filter(|s| !s.is_empty()) else {
-        return String::new();
-    };
-    let rest = &stored[ENC_PREFIX.len()..];
-    let Some((nonce_hex, ct_hex)) = rest.split_once(':') else {
-        return String::new();
-    };
-    let (Ok(nonce_bytes), Ok(ct)) = (hex::decode(nonce_hex), hex::decode(ct_hex)) else {
-        return String::new();
-    };
-    if nonce_bytes.len() != 12 {
-        return String::new();
+    if let Some(secret) = secret.filter(|s| !s.is_empty()) {
+        let rest = &stored[ENC_PREFIX.len()..];
+        if let Some((nonce_hex, ct_hex)) = rest.split_once(':')
+            && let (Ok(nonce_bytes), Ok(ct)) = (hex::decode(nonce_hex), hex::decode(ct_hex))
+            && nonce_bytes.len() == 12
+        {
+            let cipher = Aes256Gcm::new_from_slice(&derive_key(secret)).expect("32-byte key");
+            if let Ok(bytes) = cipher.decrypt(
+                &Nonce::try_from(nonce_bytes.as_slice())
+                    .expect("AES-GCM nonce must be 12 bytes"),
+                ct.as_slice(),
+            ) && let Ok(plain) = String::from_utf8(bytes)
+            {
+                return plain;
+            }
+        }
     }
-    let cipher = Aes256Gcm::new_from_slice(&derive_key(secret)).expect("32-byte key");
-    cipher
-        .decrypt(&Nonce::try_from(nonce_bytes.as_slice()).expect("AES-GCM nonce must be 12 bytes"), ct.as_slice())
-        .ok()
-        .and_then(|bytes| String::from_utf8(bytes).ok())
-        .unwrap_or_default()
+    if let Some(store) = store {
+        let fallback = store.decrypt(stored);
+        if !fallback.is_empty() && fallback != stored {
+            return fallback;
+        }
+    }
+    let fallback = crate::secure_store::decrypt_current(stored);
+    if fallback != stored {
+        fallback
+    } else {
+        String::new()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -92,12 +113,16 @@ pub struct Backend {
 }
 
 impl Backend {
-    pub fn from_record(record: BackendRecord, secret: Option<&str>) -> Self {
+    pub fn from_record_with_store(
+        record: BackendRecord,
+        secret: Option<&str>,
+        store: Option<&crate::secure_store::SecureStore>,
+    ) -> Self {
         Self {
             id: record.id,
             name: record.name,
             url: record.url.trim_end_matches('/').to_string(),
-            token: decrypt_token(&record.token, secret),
+            token: decrypt_token_with_store(&record.token, secret, store),
             weight: record.weight.max(1),
             enabled: record.enabled,
             drain: record.drain,
@@ -662,6 +687,64 @@ impl BackendPool {
         })
     }
 
+    fn contains_private_ip_token(text: &str) -> bool {
+        for token in text.split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '.' | ':'))) {
+            let candidate = token.trim_matches(|c: char| matches!(c, '.' | ':'));
+            if candidate.is_empty() {
+                continue;
+            }
+            let host = if let Some((h, port)) = candidate.rsplit_once(':')
+                && !h.contains(':')
+                && port.chars().all(|c| c.is_ascii_digit())
+            {
+                h
+            } else {
+                candidate
+            };
+            if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+                let internal = match ip {
+                    std::net::IpAddr::V4(v4) => {
+                        v4.is_private()
+                            || v4.is_loopback()
+                            || v4.is_link_local()
+                            || v4.is_unspecified()
+                    }
+                    std::net::IpAddr::V6(v6) => {
+                        v6.is_loopback()
+                            || v6.is_unspecified()
+                            || v6.is_unique_local()
+                            || v6.is_unicast_link_local()
+                    }
+                };
+                if internal {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    fn sanitize_alert_error(raw: &str) -> String {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return "未知错误".to_string();
+        }
+        let lower = trimmed.to_ascii_lowercase();
+        if lower.contains("http://")
+            || lower.contains("https://")
+            || lower.contains("/__sg/")
+            || lower.contains("127.0.0.1")
+            || lower.contains("0.0.0.0")
+            || lower.contains("[::1]")
+            || lower.contains("localhost")
+            || lower.contains("host.docker.internal")
+            || Self::contains_private_ip_token(&lower)
+        {
+            return "请求失败（详情请查看后台日志）".to_string();
+        }
+        trimmed.chars().take(180).collect()
+    }
+
     pub fn mark_failover_out(&self, backend_id: i64) {
         if let Ok(mut inner) = self.inner.lock()
             && let Some(rt) = inner.runtime.get_mut(&backend_id) {
@@ -697,7 +780,7 @@ impl BackendPool {
                     key: format!("backend-up-{}", b.id),
                     level: "info".into(),
                     title: "转换后端已恢复".into(),
-                    message: format!("后端 {} ({}) 已恢复正常并重新加入调度", b.name, b.url),
+                    message: format!("后端 {} (#{}) 已恢复正常并重新加入调度", b.name, b.id),
                 });
             }
         }
@@ -731,7 +814,7 @@ impl BackendPool {
                     key: format!("backend-up-{}", b.id),
                     level: "info".into(),
                     title: "转换后端已恢复".into(),
-                    message: format!("后端 {} ({}) 已恢复响应", b.name, b.url),
+                    message: format!("后端 {} (#{}) 已恢复响应", b.name, b.id),
                 });
             }
         }
@@ -786,8 +869,12 @@ impl BackendPool {
                     level: "error".into(),
                     title: "转换后端已自动暂停".into(),
                     message: format!(
-                        "后端 {} ({}) 连续失败 {} 次，已暂停分配请求 {} 秒：{}",
-                        b.name, b.url, rt.consecutive_failures, routing.cooldown_sec, error
+                        "后端 {} (#{}) 连续失败 {} 次，已暂停分配请求 {} 秒：{}",
+                        b.name,
+                        b.id,
+                        rt.consecutive_failures,
+                        routing.cooldown_sec,
+                        Self::sanitize_alert_error(error)
                     ),
                 });
             }
@@ -832,7 +919,7 @@ impl BackendPool {
                             } else {
                                 "转换后端连接检测恢复".into()
                             },
-                            message: format!("后端 {} ({}) 连接检测恢复正常并重新加入调度", b.name, b.url),
+                            message: format!("后端 {} (#{}) 连接检测恢复正常并重新加入调度", b.name, b.id),
                         });
                     }
                 }
@@ -866,7 +953,12 @@ impl BackendPool {
                                 key: format!("backend-probe-down-{}", b.id),
                                 level: "warn".into(),
                                 title: "转换后端连接检测失败".into(),
-                                message: format!("后端 {} ({}) 连接检测失败：{}", b.name, b.url, err),
+                                message: format!(
+                                    "后端 {} (#{}) 连接检测失败：{}",
+                                    b.name,
+                                    b.id,
+                                    Self::sanitize_alert_error(&err)
+                                ),
                             });
                         }
                 }
@@ -1022,15 +1114,16 @@ pub async fn probe_backend(http: &Client, backend: &Backend) -> Result<(String, 
 }
 
 /// Build a backend pool handle from raw database records.
-pub fn build_pool_from_records(
+pub fn build_pool_from_records_with_store(
     records: Vec<BackendRecord>,
     routing: RoutingSettings,
     secret: Option<&str>,
+    store: Option<&crate::secure_store::SecureStore>,
     alerts: Option<Arc<AlertManager>>,
 ) -> BackendPool {
     let backends = records
         .into_iter()
-        .map(|r| Backend::from_record(r, secret))
+        .map(|r| Backend::from_record_with_store(r, secret, store))
         .collect();
     BackendPool::new(backends, routing, alerts)
 }
@@ -1063,13 +1156,29 @@ mod tests {
 
     #[test]
     fn token_roundtrip_with_secret() {
-        let enc = encrypt_token("up-secret", Some("master-key"));
+        let enc = encrypt_token_with_store("up-secret", Some("master-key"), None);
         assert!(enc.starts_with(ENC_PREFIX));
         assert_ne!(enc, "up-secret");
-        assert_eq!(decrypt_token(&enc, Some("master-key")), "up-secret");
-        assert_eq!(decrypt_token(&enc, Some("wrong-key")), "");
-        assert_eq!(encrypt_token("plain", None), "plain");
-        assert_eq!(decrypt_token("plain", Some("master-key")), "plain");
+        assert_eq!(decrypt_token_with_store(&enc, Some("master-key"), None), "up-secret");
+        assert_eq!(decrypt_token_with_store(&enc, Some("wrong-key"), None), "");
+        assert_eq!(encrypt_token_with_store("plain", None, None), "plain");
+        assert_eq!(
+            decrypt_token_with_store("plain", Some("master-key"), None),
+            "plain"
+        );
+
+        let store = crate::secure_store::SecureStore::ephemeral();
+        let store_enc = encrypt_token_with_store("db-key-secret", None, Some(&store));
+        assert!(store_enc.starts_with(ENC_PREFIX));
+        assert_ne!(store_enc, "db-key-secret");
+        assert_eq!(
+            decrypt_token_with_store(&store_enc, None, Some(&store)),
+            "db-key-secret"
+        );
+        assert_eq!(
+            decrypt_token_with_store(&store_enc, Some("other-key"), Some(&store)),
+            "db-key-secret"
+        );
     }
 
     #[test]

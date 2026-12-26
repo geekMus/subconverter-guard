@@ -231,6 +231,8 @@ export interface RulePostprocessProfile {
   regionAliases: RegionAliasRule[];
   extraRules: string[];
   removedGroups: string[];
+  /** 自动移除成员只剩 DIRECT 的策略组 */
+  dropDirectOnlyGroups: boolean;
 }
 
 export interface RuleSourceInfo {
@@ -1232,6 +1234,7 @@ export interface AggSourceView {
   userAgent: string;
   note: string;
   enabled: boolean;
+  pauseRefresh: boolean;
   sortOrder: number;
   lastFetchAt: number | null;
   lastStatus: string;
@@ -1261,6 +1264,7 @@ export interface AggSourceInput {
   userAgent?: string;
   note?: string;
   enabled?: boolean;
+  pauseRefresh?: boolean;
   refreshIntervalMinutes?: number;
   skipFetch?: boolean;
 }
@@ -1298,6 +1302,8 @@ export interface AggProfileView {
   regionGroups: boolean;
   prefixSourceName: boolean;
   dedupNodes: boolean;
+  renameNodes: boolean;
+  keepNodeTraits: boolean;
   nodeSort: AggNodeSort;
   ruleConfigUrl: string;
   nodeCount: number;
@@ -1324,6 +1330,8 @@ export interface AggProfileInput {
   regionGroups?: boolean;
   prefixSourceName?: boolean;
   dedupNodes?: boolean;
+  renameNodes?: boolean;
+  keepNodeTraits?: boolean;
   nodeSort?: AggNodeSort;
   ruleConfigUrl?: string;
   enabled?: boolean;

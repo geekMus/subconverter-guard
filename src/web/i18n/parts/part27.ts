@@ -14,6 +14,9 @@ export const part27: Record<string, string> = {
   "存在未识别节点时生成兜底分组": "Create fallback group when unrecognized nodes exist",
   "自动移除当前订阅中无节点的空组": "Auto-prune empty region groups in subscription",
   "动态隐藏 / 移除策略组": "Dynamically hide / remove groups",
+  "移除仅含 DIRECT 的策略组": "Remove DIRECT-only groups",
+  "成员全部为 DIRECT 的策略组不再输出，引用它的成员与规则自动改指 DIRECT。":
+    "Groups whose members are all DIRECT are no longer emitted; members and rules that referenced them are retargeted to DIRECT.",
   "直接勾选要在 Clash / Mihomo 输出中移除的策略组，引用它的规则会自动回退到组内首个成员。": "Toggle groups to remove from Clash / Mihomo output; rules targeting them fall back to the first member.",
   "当前规则未定义策略组，可展开下方高级通配符": "No static groups defined. Expand wildcard patterns below.",
   "自定义名称或 * 通配符": "Custom name or * wildcard",
