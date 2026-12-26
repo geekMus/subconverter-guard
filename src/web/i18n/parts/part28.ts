@@ -320,6 +320,9 @@ export const part28: Record<string, string> = {
   "{sources} 个订阅源 · 拉取 {count} 次 · 放出 {links} 个地址": "{sources} sources · {count} fetches · {links} links",
   "统计与日志": "Stats & logs",
   "默认分流规则（可选）": "Default routing rules (optional)",
+  "未分组": "Ungrouped",
+  "与转换页共用同一份规则配置；留空时直接输出聚合节点，选择后拉取该分组链接会套用对应分流与策略组。":
+    "Uses the same rule configs as the converter page; leave blank to output aggregated nodes only, or pick a rule to apply its routing and proxy groups when this profile link is fetched.",
   "默认分流规则": "Default routing rules",
   "支持 http(s):// 规则链接或本站 /rules/ 路径；导出时仍可临时更换。": "Supports http(s):// URLs or /rules/ paths; you can override it during export.",
   "支持 http(s):// 规则链接或本站 /__sg/rules/ 路径；导出时仍可临时更换。": "Supports http(s):// URLs or /__sg/rules/ paths; you can override it during export.",
